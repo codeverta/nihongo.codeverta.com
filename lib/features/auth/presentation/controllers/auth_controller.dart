@@ -24,6 +24,7 @@ class AuthenticatedUser {
     this.isLifetime = false,
     this.isOfflinePremium = false,
     this.canPurchase = true,
+    this.nameChangeAvailableAt,
   });
 
   factory AuthenticatedUser.fromJson(Map<String, dynamic> json) {
@@ -37,6 +38,9 @@ class AuthenticatedUser {
       isLifetime:
           (json['entitlement'] as Map<String, dynamic>?)?['isLifetime'] == true,
       canPurchase: json['canPurchase'] != false,
+      nameChangeAvailableAt: DateTime.tryParse(
+        json['nameChangeAvailableAt'] as String? ?? '',
+      ),
     );
   }
 
@@ -50,6 +54,8 @@ class AuthenticatedUser {
       'isLifetime': isLifetime,
     },
     if (!canPurchase) 'canPurchase': false,
+    if (nameChangeAvailableAt != null)
+      'nameChangeAvailableAt': nameChangeAvailableAt!.toUtc().toIso8601String(),
   };
 
   AuthenticatedUser withOfflineAccess({required bool allowed}) =>
@@ -62,6 +68,7 @@ class AuthenticatedUser {
         isLifetime: allowed,
         isOfflinePremium: allowed,
         canPurchase: canPurchase,
+        nameChangeAvailableAt: nameChangeAvailableAt,
       );
 
   final String id;
@@ -75,6 +82,16 @@ class AuthenticatedUser {
   /// False for shared accounts that cannot buy Lifetime (the demo account
   /// and the Play reviewer), so purchase prompts are not shown to them.
   final bool canPurchase;
+
+  /// Set while the 7-day display-name cooldown runs; null when a new name
+  /// can be saved now.
+  final DateTime? nameChangeAvailableAt;
+
+  /// Whether the display name can be changed at [now].
+  bool canChangeNameAt(DateTime now) {
+    final availableAt = nameChangeAvailableAt;
+    return canPurchase && (availableAt == null || !now.isBefore(availableAt));
+  }
 }
 
 @immutable
@@ -301,6 +318,23 @@ class AuthController extends StateNotifier<AuthenticationState> {
     }
   }
 
+  /// Saves a new display name. Server rules (2–30 characters, no e-mail,
+  /// link or phone number, 7-day cooldown) come back as [AuthException].
+  Future<void> updateDisplayName(String displayName) async {
+    final repository = _repository;
+    final currentUser = state.user;
+    if (repository == null || currentUser == null) {
+      throw const AuthException('Masuk ke akun untuk mengubah nama.');
+    }
+    var updatedUser = await repository.updateDisplayName(displayName);
+    if (currentUser.isOfflinePremium) {
+      updatedUser = updatedUser.withOfflineAccess(allowed: true);
+    }
+    if (mounted && state.user?.id == currentUser.id) {
+      state = AuthenticationState.authenticated(updatedUser);
+    }
+  }
+
   Future<void> deleteAccount() async {
     final repository = _repository;
     if (repository == null) return;
@@ -387,6 +421,23 @@ class AuthRepository {
           ),
         }),
         options: Options(contentType: Headers.multipartFormDataContentType),
+      );
+      final user = AuthenticatedUser.fromJson(_data(response.data));
+      await _offlineAccess?.cacheProfile(user.toJson());
+      return user;
+    } on DioException catch (error) {
+      throw AuthException(
+        _messageFromDio(error),
+        statusCode: error.response?.statusCode,
+      );
+    }
+  }
+
+  Future<AuthenticatedUser> updateDisplayName(String displayName) async {
+    try {
+      final response = await _dio.patch<Map<String, dynamic>>(
+        '/me/profile',
+        data: {'displayName': displayName},
       );
       final user = AuthenticatedUser.fromJson(_data(response.data));
       await _offlineAccess?.cacheProfile(user.toJson());

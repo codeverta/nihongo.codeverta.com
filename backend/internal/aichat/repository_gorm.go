@@ -2,6 +2,7 @@ package aichat
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ type usageRow struct {
 	AdGranted   int    `gorm:"column:ad_granted;not null;default:0"`
 	AdUsed      int    `gorm:"column:ad_used;not null;default:0"`
 	PremiumUsed int    `gorm:"column:premium_used;not null;default:0"`
+	AdsWatched  int    `gorm:"column:ads_watched;not null;default:0"`
 }
 
 func (usageRow) TableName() string { return "ai_usage" }
@@ -75,7 +77,7 @@ func (r *GormRepository) Usage(ctx context.Context, userID, day string) (Usage, 
 	if err != nil {
 		return Usage{}, err
 	}
-	return Usage{FreeUsed: row.FreeUsed, AdGranted: row.AdGranted, AdUsed: row.AdUsed, PremiumUsed: row.PremiumUsed}, nil
+	return Usage{FreeUsed: row.FreeUsed, AdGranted: row.AdGranted, AdUsed: row.AdUsed, PremiumUsed: row.PremiumUsed, AdsWatched: row.AdsWatched}, nil
 }
 
 // Reserve uses a single conditional UPDATE so the limit check and the
@@ -202,4 +204,90 @@ func (r *GormRepository) StoreAnswer(ctx context.Context, key, answer string) er
 func (r *GormRepository) ClearAnswers(ctx context.Context) (int64, error) {
 	result := r.db.WithContext(ctx).Where("1 = 1").Delete(&answerRow{})
 	return result.RowsAffected, result.Error
+}
+
+func (r *GormRepository) RecordAdWatched(ctx context.Context, userID, day string) error {
+	if err := r.ensureUsage(ctx, userID, day); err != nil {
+		return err
+	}
+	return r.db.WithContext(ctx).Model(&usageRow{}).Where("user_id = ? AND day = ?", userID, day).
+		UpdateColumn("ads_watched", gorm.Expr("ads_watched + 1")).Error
+}
+
+func (r *GormRepository) Conversations(ctx context.Context, userID string, limit int) ([]ConversationSummary, error) {
+	type latest struct {
+		LessonKey string
+		CreatedAt time.Time
+	}
+	var keys []latest
+	err := r.db.WithContext(ctx).Model(&messageRow{}).
+		Select("lesson_key, MAX(created_at) AS created_at").
+		Where("user_id = ? AND hidden_at IS NULL", userID).
+		Group("lesson_key").Order("created_at DESC").Limit(limit).Scan(&keys).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ConversationSummary, 0, len(keys))
+	for _, k := range keys {
+		var row messageRow
+		err := r.db.WithContext(ctx).
+			Where("user_id = ? AND lesson_key = ? AND hidden_at IS NULL", userID, k.LessonKey).
+			Order("created_at DESC").Take(&row).Error
+		if err == gorm.ErrRecordNotFound {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ConversationSummary{LessonKey: row.LessonKey, Preview: trimRunes(row.Content, 140), Role: row.Role, UpdatedAt: row.CreatedAt})
+	}
+	return out, nil
+}
+
+func (r *GormRepository) AnsweredKeys(ctx context.Context, userID, prefix string, chip Chip) ([]string, error) {
+	var keys []string
+	err := r.db.WithContext(ctx).Model(&messageRow{}).Distinct("lesson_key").
+		Where("user_id = ? AND role = ? AND chip = ? AND lesson_key LIKE ?", userID, RoleUser, string(chip), escapeLike(prefix)+"%").
+		Pluck("lesson_key", &keys).Error
+	return keys, err
+}
+
+// escapeLike escapes LIKE wildcards in a literal prefix.
+func escapeLike(value string) string {
+	r := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
+	return r.Replace(value)
+}
+
+func (r *GormRepository) Stats(ctx context.Context, since time.Time) ([]DayStat, error) {
+	// Days are WIB (UTC+7, no daylight saving); created_at is stored in UTC.
+	var rows []DayStat
+	err := r.db.WithContext(ctx).Model(&messageRow{}).
+		Select(`DATE_FORMAT(DATE_ADD(created_at, INTERVAL 7 HOUR), '%Y-%m-%d') AS day,
+			SUBSTRING_INDEX(lesson_key, ':', 1) AS source,
+			COUNT(*) AS answers, SUM(CASE WHEN cached THEN 1 ELSE 0 END) AS cached,
+			SUM(prompt_tokens) AS prompt_tokens, SUM(cache_hit_tokens) AS cache_hit_tokens,
+			SUM(completion_tokens) AS completion_tokens`).
+		Where("role = ? AND created_at >= ?", RoleAssistant, since.UTC()).
+		Group("day, source").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	var ads []struct {
+		Day        string
+		AdsWatched int
+	}
+	if err := r.db.WithContext(ctx).Model(&usageRow{}).Select("day, SUM(ads_watched) AS ads_watched").
+		Where("day >= ?", QuotaDay(since)).Group("day").Scan(&ads).Error; err != nil {
+		return nil, err
+	}
+	byKey := map[[2]string]*DayStat{}
+	for i := range rows {
+		byKey[[2]string{rows[i].Day, rows[i].Source}] = &rows[i]
+	}
+	for _, a := range ads {
+		if a.AdsWatched > 0 {
+			byKey[[2]string{a.Day, AdsSource}] = &DayStat{Day: a.Day, Source: AdsSource, AdsWatched: a.AdsWatched}
+		}
+	}
+	return sortStats(byKey), nil
 }

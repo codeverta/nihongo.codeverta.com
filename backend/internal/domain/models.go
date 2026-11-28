@@ -67,6 +67,8 @@ type Profile struct {
 	// demo account and the Play reviewer). Set only by MemoryStore.Profile;
 	// clients treat a missing value as true.
 	CanPurchase *bool `json:"canPurchase,omitempty"`
+	// NameChangeAvailableAt is set while the display-name cooldown runs.
+	NameChangeAvailableAt *time.Time `json:"nameChangeAvailableAt,omitempty"`
 }
 
 type LessonProgress struct {

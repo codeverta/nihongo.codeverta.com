@@ -27,13 +27,22 @@ type fakeCompleter struct {
 	answer   string
 	finish   string
 	fail     bool
+	// failFirst makes the next calls fail with HTTP 503 before any text.
+	failFirst int
 }
 
 func (f *fakeCompleter) Stream(_ context.Context, req aichat.CompletionRequest, onDelta func(string) error) (aichat.Completion, error) {
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
 	fail, answer, finish := f.fail, f.answer, f.finish
+	failNow := f.failFirst > 0
+	if failNow {
+		f.failFirst--
+	}
 	f.mu.Unlock()
+	if failNow {
+		return aichat.Completion{}, &aichat.UpstreamError{Status: http.StatusServiceUnavailable, Body: "busy"}
+	}
 	if fail {
 		_ = onDelta("partial ")
 		return aichat.Completion{}, errors.New("upstream down")

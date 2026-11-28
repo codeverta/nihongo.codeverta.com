@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
+import 'package:nihongo_master/features/ai_chat/data/ai_chat_repository.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_card_notes.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_sheet.dart';
 import 'package:nihongo_master/core/storage/recent_access.dart';
 import 'package:nihongo_master/core/localization/region_formatters.dart';
 import 'package:nihongo_master/features/anki/data/anki_repository.dart';
@@ -742,7 +745,13 @@ class AnkiStudyScreen extends ConsumerWidget {
                             key: ValueKey('anki-next-${state.position + 1}'),
                           )
                         : null,
-                    child: _StudyCardFace(card: card, revealed: state.revealed),
+                    child: _StudyCardFace(
+                      card: card,
+                      revealed: state.revealed,
+                      note: ref.watch(
+                        aiCardNotesProvider,
+                      )[aiCardNoteKey(deckId, card.index)],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -767,6 +776,20 @@ class AnkiStudyScreen extends ConsumerWidget {
                     label: Text('Tampilkan jawaban'.localized(context)),
                   ),
                 if (state.revealed) ...[
+                  // Personal decks live in the account, not in the built-in
+                  // card files Sensei reads.
+                  if (!deckId.startsWith('user-'))
+                    Center(
+                      child: TextButton.icon(
+                        key: const Key('anki-ask-sensei'),
+                        onPressed: () => showAiChatSheet(context, (
+                          type: AiLessonType.anki,
+                          lessonId: aiCardNoteKey(deckId, card.index),
+                        ), autoChip: AiChip.mnemonic),
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                        label: Text('Tanya Sensei'.localized(context)),
+                      ),
+                    ),
                   Text(
                     'Seberapa mudah kamu mengingatnya?'.localized(context),
                     style: const TextStyle(fontWeight: FontWeight.w800),
@@ -1024,9 +1047,12 @@ class _AnimatedHeight extends StatelessWidget {
 /// selection gestures would swallow the taps that flip the card and the
 /// drags that swipe it.
 class _StudyCardFace extends StatelessWidget {
-  const _StudyCardFace({required this.card, required this.revealed});
+  const _StudyCardFace({required this.card, required this.revealed, this.note});
   final AnkiCard card;
   final bool revealed;
+
+  /// A Sensei note the student saved to this card, shown with the answer.
+  final String? note;
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -1078,6 +1104,24 @@ class _StudyCardFace extends StatelessWidget {
                   card.meaning,
                   textAlign: TextAlign.center,
                   style: const TextStyle(height: 1.7, fontSize: 16),
+                ),
+              ],
+              if (note case final text? when text.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                Container(
+                  key: const Key('anki-card-note'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: colors.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '✦ ${text.replaceAll('**', '')}',
+                    style: TextStyle(
+                      height: 1.6,
+                      color: colors.onSecondaryContainer,
+                    ),
+                  ),
                 ),
               ],
             ],

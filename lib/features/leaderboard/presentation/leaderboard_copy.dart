@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
 
 /// Leaderboard copy that contains numbers. Static strings use `.localized()`;
@@ -71,4 +72,37 @@ class LeaderboardCopy {
   String lastWeek(int rank, int xp) => english
       ? 'Last week you finished #$rank · $xp XP. A new week has started!'
       : 'Minggu lalu kamu finis #$rank · $xp XP. Minggu baru dimulai!';
+
+  /// Name for a past podium spot; hidden, excluded or deleted people are
+  /// shown without name, tag or photo.
+  String historyName(
+    String displayName,
+    String tag, {
+    required bool anonymous,
+  }) {
+    if (anonymous) return english ? 'Anonymous learner' : 'Pengguna anonim';
+    return name(displayName, tag);
+  }
+
+  /// "17–23 Nov 2026" for a week that starts Monday 00:00 WIB.
+  String weekRange(DateTime weekStart) {
+    const wib = Duration(hours: 7);
+    final start = weekStart.toUtc().add(wib);
+    final end = start.add(const Duration(days: 6));
+    final locale = english ? 'en' : 'id';
+    final endText = DateFormat.yMMMd(locale).format(end);
+    if (start.month == end.month) return '${start.day}–$endText';
+    return '${DateFormat.MMMd(locale).format(start)} – $endText';
+  }
+
+  String myHistoryRank(int rank, int xp) =>
+      english ? 'You: #$rank · $xp XP' : 'Kamu: #$rank · $xp XP';
+
+  String get notRankedThatWeek => english
+      ? "You weren't ranked this week"
+      : 'Kamu tidak masuk peringkat minggu ini';
+
+  String champion(String name, int xp) => english
+      ? "Last week's champion: $name · $xp XP"
+      : 'Juara minggu lalu: $name · $xp XP';
 }

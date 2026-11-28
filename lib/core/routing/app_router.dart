@@ -27,6 +27,8 @@ import 'package:nihongo_master/features/exam/presentation/screens/simulation_att
 import 'package:nihongo_master/features/exam/presentation/screens/simulation_intro_screen.dart';
 import 'package:nihongo_master/features/jobs/presentation/jobs_screens.dart';
 import 'package:nihongo_master/features/leaderboard/presentation/leaderboard_screen.dart';
+import 'package:nihongo_master/features/streak/presentation/streak_screen.dart';
+import 'package:nihongo_master/features/streak/presentation/streak_widgets.dart';
 import 'package:nihongo_master/features/learn/grammar/presentation/screens/grammar_course_screen.dart';
 import 'package:nihongo_master/features/learn/grammar/presentation/screens/grammar_lesson_screen.dart';
 import 'package:nihongo_master/features/learn/kana/domain/kana_models.dart';
@@ -277,8 +279,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AchievementsScreen(),
       ),
       GoRoute(
+        path: streakPath,
+        builder: (context, state) => const StreakScreen(),
+      ),
+      GoRoute(
         path: '/leaderboard',
-        builder: (context, state) => const LeaderboardScreen(),
+        builder: (context, state) => LeaderboardScreen(
+          initialTab: state.uri.queryParameters['tab'] == 'history' ? 2 : 0,
+        ),
       ),
       GoRoute(
         path: AppRoutes.splashPath,

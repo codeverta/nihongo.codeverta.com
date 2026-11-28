@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
 import 'package:nihongo_master/core/gamification/double_xp_button.dart';
+import 'package:nihongo_master/core/gamification/streak_celebration.dart';
 
 /// What one finished activity earned, as the server reports it with the
 /// result (docs/ads-xp-spec.md). [completionId] names the activity for a
@@ -15,6 +16,9 @@ class XpGain {
     required this.streak,
     this.completionId = '',
     this.kind = '',
+    this.streakExtended = false,
+    this.streakMilestone = 0,
+    this.streakBonusXp = 0,
   });
 
   /// Null when the response carries no XP (an older server, or an offline
@@ -28,6 +32,9 @@ class XpGain {
       streak: number(json['streak']),
       completionId: '${json['completionId'] ?? ''}',
       kind: '${json['kind'] ?? ''}',
+      streakExtended: json['streakExtended'] == true,
+      streakMilestone: number(json['streakMilestone']),
+      streakBonusXp: number(json['streakBonusXp']),
     );
   }
 
@@ -38,6 +45,14 @@ class XpGain {
 
   /// The activity group for double XP: lessons, exams or practice.
   final String kind;
+
+  /// True for the activity that made today count for the streak.
+  final bool streakExtended;
+
+  /// The streak milestone this activity reached (0 if none) and its bonus,
+  /// already included in [total] but not in [awarded].
+  final int streakMilestone;
+  final int streakBonusXp;
 }
 
 /// Records a finished Kaigo or SSW curriculum lesson for XP and the streak.
@@ -118,13 +133,18 @@ class XpResultBadge extends StatelessWidget {
           ),
       ],
     );
-    if (gain.awarded <= 0) return pills;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (gain.streakExtended) ...[
+          StreakCelebration(gain: gain),
+          const SizedBox(height: 10),
+        ],
         pills,
-        const SizedBox(height: 10),
-        DoubleXpButton(gain: gain),
+        if (gain.awarded > 0) ...[
+          const SizedBox(height: 10),
+          DoubleXpButton(gain: gain),
+        ],
       ],
     );
   }

@@ -6,12 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
 import 'package:nihongo_master/core/offline/network_status.dart';
+import 'package:nihongo_master/core/unlock/unlock_sheet.dart';
 import 'package:nihongo_master/features/ai_chat/data/ai_chat_repository.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_card_notes.dart';
 import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_controller.dart';
 import 'package:nihongo_master/features/ai_chat/presentation/ai_markdown.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_quiz_card.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_style_picker.dart';
 
 /// Maximum characters per message; the server enforces the same limit.
 const aiMaxMessageLength = 500;
+
+/// Maximum characters of a selected phrase; the server enforces the same.
+const aiMaxPhraseLength = 120;
 
 /// App-bar action that opens the tutor for the current lesson.
 class AskAiButton extends StatelessWidget {
@@ -40,7 +47,45 @@ class AskAiButton extends StatelessWidget {
   }
 }
 
-Future<void> showAiChatSheet(BuildContext context, AiChatKey key) {
+/// On an exam result: asks Sensei why the student's answer was right or
+/// wrong. Free accounts get a few per exam, then a rewarded ad opens more.
+class AskSenseiExamButton extends StatelessWidget {
+  const AskSenseiExamButton({
+    required this.attemptId,
+    required this.questionId,
+    super.key,
+  });
+
+  final String attemptId;
+  final String questionId;
+
+  @override
+  Widget build(BuildContext context) {
+    if (attemptId.isEmpty || questionId.isEmpty) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        key: ValueKey('ask-sensei-$questionId'),
+        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+        label: Text('Kenapa jawabanku? Tanya Sensei'.localized(context)),
+        onPressed: () => showAiChatSheet(context, (
+          type: AiLessonType.exam,
+          lessonId: '$attemptId.$questionId',
+        ), autoChip: AiChip.why),
+      ),
+    );
+  }
+}
+
+/// Opens a Sensei conversation. [autoChip] is sent right away when the
+/// conversation is still empty (an exam explanation asks by itself); a
+/// phrase chip is always sent, with [autoText] as the selected phrase.
+Future<void> showAiChatSheet(
+  BuildContext context,
+  AiChatKey key, {
+  AiChip? autoChip,
+  String autoText = '',
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -48,15 +93,22 @@ Future<void> showAiChatSheet(BuildContext context, AiChatKey key) {
     showDragHandle: true,
     builder: (context) => FractionallySizedBox(
       heightFactor: 0.92,
-      child: AiChatSheet(chatKey: key),
+      child: AiChatSheet(chatKey: key, autoChip: autoChip, autoText: autoText),
     ),
   );
 }
 
 class AiChatSheet extends ConsumerStatefulWidget {
-  const AiChatSheet({required this.chatKey, super.key});
+  const AiChatSheet({
+    required this.chatKey,
+    this.autoChip,
+    this.autoText = '',
+    super.key,
+  });
 
   final AiChatKey chatKey;
+  final AiChip? autoChip;
+  final String autoText;
 
   @override
   ConsumerState<AiChatSheet> createState() => _AiChatSheetState();
@@ -66,6 +118,19 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   bool _correctionMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final chip = widget.autoChip;
+    if (chip != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_controller.askIfEmpty(chip, text: widget.autoText));
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -160,6 +225,39 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
         } else {
           _controller.declineAd();
         }
+      case AiNotice.unlockOffer:
+        final state = ref.read(aiChatControllerProvider(widget.chatKey));
+        _controller.dismissNotice();
+        final target = state.unlock;
+        if (target == null) {
+          // No ad can open it here (iOS, ads off): Lifetime only.
+          final upgrade = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              content: Text(state.unlockMessage.localized(context)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text('Nanti'.localized(context)),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text('Lihat Lifetime'.localized(context)),
+                ),
+              ],
+            ),
+          );
+          if ((upgrade ?? false) && mounted) {
+            unawaited(context.push('/premium'));
+          }
+          return;
+        }
+        final opened = await showUnlockSheet(
+          context,
+          target,
+          title: state.unlockMessage.localized(context),
+        );
+        if (opened && mounted) await _controller.retry();
       case AiNotice.premiumLimit:
         _controller.dismissNotice();
         await showDialog<void>(
@@ -180,15 +278,24 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
     }
   }
 
+  void _saveNote(String note) {
+    ref.read(aiCardNotesProvider.notifier).save(widget.chatKey.lessonId, note);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Disimpan ke kartu. Muncul saat jawaban dibuka.'.localized(context),
+        ),
+      ),
+    );
+  }
+
   Future<void> _confirmClear() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Hapus percakapan?'.localized(context)),
         content: Text(
-          'Percakapan di pelajaran ini akan hilang dari aplikasi.'.localized(
-            context,
-          ),
+          'Percakapan ini akan hilang dari aplikasi.'.localized(context),
         ),
         actions: [
           TextButton(
@@ -245,10 +352,11 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Tanya AI'.localized(context),
+                  'Tanya Sensei'.localized(context),
                   style: theme.textTheme.titleLarge,
                 ),
               ),
+              const AiStyleButton(),
               PopupMenuButton<String>(
                 tooltip: 'Opsi'.localized(context),
                 enabled: state.messages.isNotEmpty && !state.sending,
@@ -275,9 +383,30 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
             state: state,
             scroll: _scroll,
             onRetry: _controller.retry,
+            onSaveNote: widget.chatKey.type == AiLessonType.anki
+                ? _saveNote
+                : null,
+            emptyText: switch (widget.chatKey.type) {
+              AiLessonType.general =>
+                'Tanya apa saja tentang bahasa Jepang: arti kata, beda pola grammar, atau minta kalimatmu dikoreksi.',
+              AiLessonType.exam =>
+                'Sensei menjelaskan jawabanmu di soal ini. Kamu juga bisa bertanya lebih lanjut.',
+              AiLessonType.news =>
+                'Blok kalimat di artikel lalu pilih "Tanya Sensei", atau tanya apa saja tentang artikel ini.',
+              AiLessonType.dictionary =>
+                'Tanya nuansa kata ini, beda dengan kata yang mirip, atau minta contoh kalimat.',
+              AiLessonType.anki =>
+                'Minta mnemonik atau contoh kalimat untuk kartu ini.',
+              _ =>
+                'Tanya apa saja tentang pelajaran ini, atau pilih aksi cepat di bawah.',
+            },
           ),
         ),
-        _ChipRow(enabled: canSend, onTap: _tapChip),
+        _ChipRow(
+          chips: widget.chatKey.type.chips,
+          enabled: canSend,
+          onTap: _tapChip,
+        ),
         _Composer(
           controller: _input,
           enabled: canSend,
@@ -296,11 +425,17 @@ class _Messages extends StatelessWidget {
     required this.state,
     required this.scroll,
     required this.onRetry,
+    required this.emptyText,
+    this.onSaveNote,
   });
 
   final AiChatState state;
   final ScrollController scroll;
   final VoidCallback onRetry;
+  final String emptyText;
+
+  /// Set in flashcard conversations: saves an answer as the card's note.
+  final ValueChanged<String>? onSaveNote;
 
   @override
   Widget build(BuildContext context) {
@@ -309,7 +444,8 @@ class _Messages extends StatelessWidget {
     }
     final streaming = state.streaming;
     final items = <Widget>[
-      for (final message in state.messages) _Bubble(message: message),
+      for (final message in state.messages)
+        _Bubble(message: message, onSaveNote: onSaveNote),
       if (streaming != null)
         _Bubble(
           message: AiChatMessage(role: AiRole.assistant, content: streaming),
@@ -339,8 +475,7 @@ class _Messages extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Text(
-            'Tanya apa saja tentang pelajaran ini, atau pilih aksi cepat di bawah.'
-                .localized(context),
+            emptyText.localized(context),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyLarge,
           ),
@@ -358,10 +493,11 @@ class _Messages extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, this.typing = false});
+  const _Bubble({required this.message, this.typing = false, this.onSaveNote});
 
   final AiChatMessage message;
   final bool typing;
+  final ValueChanged<String>? onSaveNote;
 
   @override
   Widget build(BuildContext context) {
@@ -381,6 +517,22 @@ class _Bubble extends StatelessWidget {
       content = Text(
         label == null ? text : (text.isEmpty ? label : '$label:\n$text'),
         style: TextStyle(color: scheme.onPrimaryContainer),
+      );
+    } else if (message.quiz case final quiz?) {
+      content = AiQuizCard(quiz: quiz);
+    } else if (onSaveNote != null && message.content.isNotEmpty) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AiMarkdown(message.content),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            key: const ValueKey('ai-save-note'),
+            onPressed: () => onSaveNote!(message.content),
+            icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+            label: Text('Simpan ke kartu'.localized(context)),
+          ),
+        ],
       );
     } else {
       content = AiMarkdown(message.content);
@@ -404,8 +556,13 @@ class _Bubble extends StatelessWidget {
 }
 
 class _ChipRow extends StatelessWidget {
-  const _ChipRow({required this.enabled, required this.onTap});
+  const _ChipRow({
+    required this.chips,
+    required this.enabled,
+    required this.onTap,
+  });
 
+  final List<AiChip> chips;
   final bool enabled;
   final ValueChanged<AiChip> onTap;
 
@@ -416,10 +573,10 @@ class _ChipRow extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: AiChip.values.length,
+        itemCount: chips.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
-          final chip = AiChip.values[index];
+          final chip = chips[index];
           return ActionChip(
             key: ValueKey('ai-chip-${chip.wire}'),
             label: Text(chip.label.localized(context)),

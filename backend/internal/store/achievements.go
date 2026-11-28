@@ -142,6 +142,7 @@ var achievementRules = []achievementRule{
 	// Streaks
 	{"streak-3", "Mulai Terbiasa", "Belajar 3 hari berturut-turut", "flame", 3, func(s achievementStats) int { return s.BestStreak }},
 	{"streak-14", "Dua Minggu Penuh", "Belajar 14 hari berturut-turut", "flame", 14, func(s achievementStats) int { return s.BestStreak }},
+	{"streak-50", "Lima Puluh Hari", "Belajar 50 hari berturut-turut", "flame", 50, func(s achievementStats) int { return s.BestStreak }},
 	{"streak-60", "Dua Bulan Tanpa Putus", "Belajar 60 hari berturut-turut", "flame", 60, func(s achievementStats) int { return s.BestStreak }},
 	{"streak-100", "Seratus Hari", "Belajar 100 hari berturut-turut", "flame", 100, func(s achievementStats) int { return s.BestStreak }},
 	{"streak-365", "Setahun Penuh", "Belajar 365 hari berturut-turut", "flame", 365, func(s achievementStats) int { return s.BestStreak }},

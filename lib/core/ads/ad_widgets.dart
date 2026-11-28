@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -28,9 +30,27 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
   bool _loaded = false;
   int _width = 0;
 
+  /// Failed loads in a row for the current unit and width. A failure (most
+  /// often "no fill") waits 30 s, then 60 s, then 120 s; after
+  /// [maxBannerFailures] this slot stops asking until it is rebuilt for
+  /// another screen. Without this, every failure rebuilt the slot and asked
+  /// again on the next frame, flooding AdMob with requests.
+  int _failures = 0;
+  Timer? _retry;
+
   Future<void> _load(String unit, int width) async {
-    if (_unit == unit && _width == width && _ad != null) return;
-    _ad?.dispose();
+    final same = _unit == unit && _width == width;
+    if (same &&
+        (_ad != null || _retry != null || _failures >= maxBannerFailures)) {
+      return;
+    }
+    if (!same) {
+      _failures = 0;
+      _retry?.cancel();
+      _retry = null;
+    }
+    unawaited(_ad?.dispose());
+    _ad = null;
     _unit = unit;
     _width = width;
     _loaded = false;
@@ -48,12 +68,18 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
         },
         onAdFailedToLoad: (ad, _) {
           ad.dispose();
-          if (mounted) {
-            setState(() {
-              _ad = null;
-              _loaded = false;
+          if (!mounted) return;
+          _failures++;
+          if (_failures < maxBannerFailures) {
+            _retry = Timer(bannerRetryDelay(_failures), () {
+              _retry = null;
+              if (mounted) setState(() {});
             });
           }
+          setState(() {
+            _ad = null;
+            _loaded = false;
+          });
         },
       ),
     );
@@ -63,6 +89,7 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
 
   @override
   void dispose() {
+    _retry?.cancel();
     _ad?.dispose();
     super.dispose();
   }
@@ -99,6 +126,14 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
   }
 }
 
+/// How many failed banner loads in a row a slot tries before it gives up.
+const maxBannerFailures = 4;
+
+/// The wait before retrying a banner after its [failures]-th failure in a
+/// row: 30 s, 60 s, 120 s.
+Duration bannerRetryDelay(int failures) =>
+    Duration(seconds: 30 * (1 << (failures - 1).clamp(0, 4)));
+
 enum NativeAdPlacement { news, jobs, dictionary, newsArticle }
 
 AdPlacementConfig? _nativePlacement(AdsConfig? config, NativeAdPlacement p) =>
@@ -111,6 +146,11 @@ AdPlacementConfig? _nativePlacement(AdsConfig? config, NativeAdPlacement p) =>
 
 /// Native ad rendered with Google's template so it matches the card style.
 /// It collapses to nothing until an ad has actually loaded.
+///
+/// The ad is only requested once the slot is on screen or about to be
+/// (within [nativePreloadDistance] of the visible area), and a loaded ad is
+/// kept alive while its list scrolls, so it is not thrown away and asked for
+/// again. Requesting ads for slots nobody reaches lowers the show rate.
 class NativeAdSlot extends ConsumerStatefulWidget {
   const NativeAdSlot({required this.placement, super.key});
 
@@ -120,10 +160,52 @@ class NativeAdSlot extends ConsumerStatefulWidget {
   ConsumerState<NativeAdSlot> createState() => _NativeAdSlotState();
 }
 
-class _NativeAdSlotState extends ConsumerState<NativeAdSlot> {
+class _NativeAdSlotState extends ConsumerState<NativeAdSlot>
+    with AutomaticKeepAliveClientMixin {
   NativeAd? _ad;
   bool _loaded = false;
   bool _requested = false;
+  ScrollPosition? _position;
+  String? _pendingUnit;
+
+  @override
+  bool get wantKeepAlive => _loaded;
+
+  /// Whether the slot is within [nativePreloadDistance] of the screen.
+  bool _nearScreen() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final height = MediaQuery.sizeOf(context).height;
+    return top < height + nativePreloadDistance &&
+        top + box.size.height > -nativePreloadDistance;
+  }
+
+  void _maybeLoad(String unit) {
+    if (_requested || !mounted) return;
+    if (_nearScreen()) {
+      _stopWatching();
+      _load(unit);
+      return;
+    }
+    // Off screen: try again when the list scrolls.
+    _pendingUnit = unit;
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position != null && position != _position) {
+      _stopWatching();
+      _position = position..addListener(_onScroll);
+    }
+  }
+
+  void _onScroll() {
+    final unit = _pendingUnit;
+    if (unit != null) _maybeLoad(unit);
+  }
+
+  void _stopWatching() {
+    _position?.removeListener(_onScroll);
+    _position = null;
+  }
 
   void _load(String unit) {
     if (_requested) return;
@@ -148,7 +230,9 @@ class _NativeAdSlotState extends ConsumerState<NativeAdSlot> {
       ),
       listener: NativeAdListener(
         onAdLoaded: (_) {
-          if (mounted) setState(() => _loaded = true);
+          if (!mounted) return;
+          setState(() => _loaded = true);
+          updateKeepAlive();
         },
         onAdFailedToLoad: (ad, _) {
           ad.dispose();
@@ -162,19 +246,21 @@ class _NativeAdSlotState extends ConsumerState<NativeAdSlot> {
 
   @override
   void dispose() {
+    _stopWatching();
     _ad?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final config = ref.watch(adsReadyProvider).valueOrNull;
     final placement = _nativePlacement(config, widget.placement);
     if (placement == null || !placement.usable) {
       return const SizedBox.shrink();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _load(placement.unitId);
+      if (mounted) _maybeLoad(placement.unitId);
     });
     final ad = _ad;
     if (ad == null || !_loaded) return const SizedBox.shrink();
@@ -190,6 +276,10 @@ class _NativeAdSlotState extends ConsumerState<NativeAdSlot> {
     );
   }
 }
+
+/// How far outside the screen a native slot starts loading, so the ad is
+/// ready by the time it scrolls in.
+const nativePreloadDistance = 300.0;
 
 /// Returns the native ad spacing for a list, or 0 when ads are not active.
 int nativeAdEvery(WidgetRef ref, NativeAdPlacement placement) {

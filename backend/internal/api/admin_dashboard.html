@@ -51,7 +51,9 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .login form .sub{color:var(--muted);margin:4px 0 24px}
 .field{display:block;margin-bottom:14px}
 .field span{display:block;font-size:12.5px;font-weight:700;margin-bottom:6px}
-.input{width:100%;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);padding:0 14px;transition:border-color .2s,box-shadow .2s}
+.input{width:100%;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;padding:0 14px;transition:border-color .2s,box-shadow .2s}
+.input::placeholder{color:var(--muted);opacity:.8}
+:root{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
 .input:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 4px var(--primarySoft)}
 .pw{position:relative}.pw .input{padding-right:46px}
 .pw button{position:absolute;right:6px;top:6px;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
@@ -598,7 +600,10 @@ function openUser(id){var u=(state.users||[]).find(function(x){return x.id===id}
   $('drawerBody').innerHTML='<div class="profile">'+avatar(u,true)+'<div><h3>'+esc(u.displayName||'(tanpa nama)')+'</h3><div class="muted">'+esc(u.email)+'</div><div style="margin-top:6px">'+planBadge(u)+'</div></div></div>'+
   '<div class="stats"><div><b>'+u.level+'</b><small>Level</small></div><div><b>'+u.xp.toLocaleString('id-ID')+'</b><small>XP</small></div><div><b>'+u.streakDays+'</b><small>Streak</small></div><div><b>'+u.lessonsCompleted+'</b><small>Lesson</small></div><div><b>'+u.examsCompleted+'</b><small>Ujian</small></div><div><b>'+u.activeDays+'</b><small>Hari aktif</small></div></div>'+
   '<dl class="meta"><dt>Aktivitas terakhir</dt><dd>'+esc(u.lastActivity||'—')+'</dd><dt>Waktu</dt><dd>'+fullDate(u.lastActiveAt)+' <span class="muted">('+ago(u.lastActiveAt)+')</span></dd><dt>Masuk via</dt><dd>'+(u.provider==='google'?'Google':'Email & password')+'</dd><dt>Zona waktu</dt><dd>'+esc(u.timezone||'—')+'</dd><dt>ID</dt><dd class="muted">'+esc(u.id)+'</dd></dl>'+
-  '<div style="margin-top:16px"><b>Leaderboard</b><p class="muted" style="margin:4px 0 10px">'+(u.leaderboardExcluded?'Akun ini dikecualikan dari leaderboard. XP tidak berubah dan pengguna tidak diberi tahu.':'Akun ini tampil di leaderboard jika punya XP.')+'</p><button class="btn ghost" id="lbToggle" type="button">'+(u.leaderboardExcluded?'Tampilkan lagi di leaderboard':'Keluarkan dari leaderboard')+'</button></div>';
+  '<div style="margin-top:16px"><b>Leaderboard</b><p class="muted" style="margin:4px 0 10px">'+(u.leaderboardExcluded?'Akun ini dikecualikan dari leaderboard. XP tidak berubah dan pengguna tidak diberi tahu.':'Akun ini tampil di leaderboard jika punya XP.')+'</p><button class="btn ghost" id="lbToggle" type="button">'+(u.leaderboardExcluded?'Tampilkan lagi di leaderboard':'Keluarkan dari leaderboard')+'</button></div>'+
+  '<div style="margin-top:16px"><b>Nama tampilan</b><p class="muted" style="margin:4px 0 10px">Reset jika nama berisi data pribadi atau kata tidak pantas. Pengguna tampil sebagai "Pelajar #…" dan bisa langsung memilih nama baru.</p><button class="btn ghost" id="nameReset" type="button">Reset nama tampilan</button></div>';
+  $('nameReset').onclick=function(){var b=this;if(!confirm('Reset nama tampilan pengguna ini?'))return;b.disabled=true;
+    api('/v1/admin/users/'+encodeURIComponent(u.id)+'/reset-name',{method:'POST'}).then(function(){toast('Nama tampilan direset');openUser(u.id);if(location.hash==='#/users')renderTable()}).catch(function(x){toast(x.message);b.disabled=false})};
   $('lbToggle').onclick=function(){var b=this,next=!u.leaderboardExcluded;b.disabled=true;
     api('/v1/admin/users/'+encodeURIComponent(u.id)+'/leaderboard',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({excluded:next})}).then(function(){u.leaderboardExcluded=next;toast(next?'Dikeluarkan dari leaderboard':'Tampil lagi di leaderboard');openUser(u.id);if(location.hash==='#/users')renderTable()}).catch(function(x){toast(x.message);b.disabled=false})};
   $('drawer').classList.add('on');$('drawer').setAttribute('aria-hidden','false');$('scrim').classList.add('on')}
@@ -1442,7 +1447,7 @@ NM.view('ads',function(root){
       share.length?NM.el('p',{class:'muted',text:'Boleh memakai ID yang sama dengan: '+share.join(', ')+'. Buat unit terpisah bila ingin melihat pendapatan per posisi di laporan AdMob.'}):null]);
   };
   var UK=[{k:'lessons',t:'Materi N3–N1 (grammar, kanji, membaca, kosakata)'},{k:'anki',t:'Deck Anki N3–N1'},{k:'simulation',t:'Simulasi JLPT N3 paket 01 (satu iklan per percobaan)'},{k:'news',t:'Artikel berita'},{k:'jobs',t:'Tautan lamar lowongan'}];
-  var GL={lessons:'Materi N3–N1',anki:'Deck Anki',simulation:'Simulasi N3',news:'Berita',jobs:'Lowongan',xp:'Double XP'};
+  var GL={lessons:'Materi N3–N1',anki:'Deck Anki',simulation:'Simulasi N3',news:'Berita',jobs:'Lowongan',xp:'Double XP',ai:'Sensei AI'};
   var UNIT=/^ca-app-pub-[0-9]{16}\/[0-9]{10}$/;
   // Statistics for ads that open locked content (GET /v1/admin/unlock-stats).
   var unlockStatsCard=function(isAlive){
@@ -1612,7 +1617,15 @@ NM.view('ai',function(root){
     {k:'lifetimeAdBonus',t:'Pesan per iklan (Lifetime)',h:'Satu rewarded ad menambah sekian pesan untuk pengguna Lifetime (1-50). Pengguna gratis tetap 1 pesan per iklan.',min:1,max:50},
     {k:'lifetimeAdPerDay',t:'Maks iklan Lifetime per hari',h:'Berapa kali pengguna Lifetime boleh menonton iklan untuk pesan tambahan (0-20). 0 = berhenti di batas harian. iOS tidak punya iklan, jadi berhenti di batas harian.',min:0,max:20},
     {k:'perMinute',t:'Batas per menit (tersembunyi)',h:'Berlaku untuk semua akun, menahan skrip/akun bersama (1-60).',min:1,max:60},
-    {k:'alertPerDay',t:'Ambang peringatan per akun',h:'Catat peringatan di Crash & error saat satu akun mencapai jumlah pesan ini dalam sehari. 0 = mati.',min:0,max:10000}];
+    {k:'alertPerDay',t:'Ambang peringatan per akun',h:'Catat peringatan di Crash & error saat satu akun mencapai jumlah pesan ini dalam sehari. 0 = mati.',min:0,max:10000},
+    {k:'examExplainFree',t:'Pembahasan AI gratis per ujian',h:'Penjelasan "Kenapa jawabanku salah?" gratis per hasil ujian untuk pengguna non-Lifetime (0-50). Bawaan 4.',min:0,max:50},
+    {k:'examExplainPerAd',t:'Pembahasan per iklan',h:'Satu rewarded ad membuka sekian pembahasan berikutnya di ujian yang sama (1-50). Bawaan 5.',min:1,max:50},
+    {k:'priceInputMissPerM',t:'Harga input (cache miss)',h:'USD per 1 juta token input yang tidak kena cache DeepSeek. Hanya untuk laporan biaya.',min:0,max:100,dec:true},
+    {k:'priceInputHitPerM',t:'Harga input (cache hit)',h:'USD per 1 juta token input yang kena cache DeepSeek.',min:0,max:100,dec:true},
+    {k:'priceOutputPerM',t:'Harga output',h:'USD per 1 juta token jawaban.',min:0,max:100,dec:true},
+    {k:'roleplayFreePerDay',t:'Roleplay SSW gratis per hari',h:'Sesi roleplay gratis per hari untuk pengguna non-Lifetime (0-20). Satu rewarded ad membuka satu sesi lagi. Bawaan 1.',min:0,max:20},
+    {k:'roleplayPremiumPerDay',t:'Roleplay SSW Lifetime per hari',h:'Sesi roleplay per hari untuk pengguna Lifetime (1-50). Bawaan 5.',min:1,max:50},
+    {k:'rewardedEcpm',t:'Perkiraan eCPM rewarded',h:'USD per 1000 iklan rewarded (lihat AdMob). Dipakai untuk membandingkan biaya AI dengan pendapatan iklan.',min:0,max:1000,dec:true}];
   root.innerHTML='<div class="v-ai">'+NM.skeleton(3)+'</div>';
   NM.data('/v1/admin/ai-config').then(function(r){
     if(!alive)return;
@@ -1625,7 +1638,7 @@ NM.view('ai',function(root){
       NM.el('label',{class:'check master',style:'margin:12px 0 0'},[master,'Tanya AI aktif (kill switch)'])]));
     var f={},kids=[];
     F.forEach(function(x){
-      var input=NM.el('input',{class:'input',type:'number',id:'ai-'+x.k,min:String(x.min),max:String(x.max),step:'1'});
+      var input=NM.el('input',{class:'input',type:'number',id:'ai-'+x.k,min:String(x.min),max:String(x.max),step:x.dec?'any':'1'});
       input.value=c[x.k]!=null?c[x.k]:'';f[x.k]=input;
       kids.push(NM.el('label',{class:'field'},[NM.el('span',{text:x.t}),input,NM.el('small',{class:'muted',text:x.h})]));
     });
@@ -1636,7 +1649,7 @@ NM.view('ai',function(root){
     var clear=NM.el('button',{class:'btn ghost',type:'button',text:'Hapus cache jawaban'});
     wrap.appendChild(msg);wrap.appendChild(NM.el('div',{class:'row'},[btn,clear]));
     clear.addEventListener('click',function(){
-      if(!confirm('Hapus semua jawaban tersimpan (Ringkas, Jelaskan, Contoh)? Jawaban akan dibuat ulang saat diminta.'))return;
+      if(!confirm('Hapus semua jawaban tersimpan (Ringkas, Jelaskan, Contoh, Pembahasan ujian)? Jawaban akan dibuat ulang saat diminta.'))return;
       clear.disabled=true;
       NM.data('/v1/admin/ai-cache/clear',{method:'POST',body:{}}).then(function(d){
         setMsg('Cache dihapus ('+((d&&d.removed)||0)+' jawaban).','ok');
@@ -1647,7 +1660,7 @@ NM.view('ai',function(root){
       var d={enabled:master.checked};
       for(var i=0;i<F.length;i++){
         var x=F[i],n=Number(f[x.k].value);
-        if(f[x.k].value===''||!(n>=x.min&&n<=x.max)||Math.floor(n)!==n){setMsg(x.t+': harus '+x.min+' sampai '+x.max,'err');f[x.k].focus();return}
+        if(f[x.k].value===''||!(n>=x.min&&n<=x.max)||(!x.dec&&Math.floor(n)!==n)){setMsg(x.t+': harus '+x.min+' sampai '+x.max,'err');f[x.k].focus();return}
         d[x.k]=n;
       }
       btn.disabled=true;setMsg('Menyimpan…');
@@ -1655,6 +1668,32 @@ NM.view('ai',function(root){
         setMsg('Tersimpan. Berlaku langsung untuk pesan berikutnya.','ok');NM.toast('Pengaturan Tanya AI tersimpan');
       }).catch(function(er){setMsg(er.message||'Gagal menyimpan.','err')}).then(function(){btn.disabled=false});
     });
+    var report=NM.el('div',{class:'pad'},[NM.el('p',{class:'muted',text:'Memuat…'})]);
+    wrap.insertBefore(NM.el('div',{class:'card'},[NM.el('div',{class:'panelh'},[NM.el('div',{},[NM.el('h3',{text:'Biaya AI vs pendapatan iklan (14 hari)'}),NM.el('p',{text:'Perkiraan dari token yang tercatat dan eCPM di bawah. Iklan = iklan Tanya AI yang ditonton + iklan pembahasan ujian & gaya Sensei yang diverifikasi Google.'})])]),report]),wrap.children[1]);
+    var usd=function(v){return '$'+(v||0).toFixed(v>=1?2:4)};
+    NM.data('/v1/admin/ai-stats?days=14').then(function(st){
+      if(!alive)return;
+      var byDay={},bySrc={},tot={cost:0,rev:0,answers:0,cached:0,ads:0};
+      (st.days||[]).forEach(function(d){
+        var x=byDay[d.day]=byDay[d.day]||{answers:0,cached:0,cost:0,ads:0,rev:0};
+        x.answers+=d.answers;x.cached+=d.cached;x.cost+=d.costUsd;
+        var y=bySrc[d.source]=bySrc[d.source]||{answers:0,cached:0,cost:0};
+        y.answers+=d.answers;y.cached+=d.cached;y.cost+=d.costUsd;
+        tot.answers+=d.answers;tot.cached+=d.cached;tot.cost+=d.costUsd;
+      });
+      (st.ads||[]).forEach(function(a){var x=byDay[a.day]=byDay[a.day]||{answers:0,cached:0,cost:0,ads:0,rev:0};x.ads+=a.ads;x.rev+=a.revenueUsd;tot.ads+=a.ads;tot.rev+=a.revenueUsd});
+      var net=tot.rev-tot.cost;
+      var SRC={grammar:'Tata bahasa',vocabulary:'Kosakata',kanji:'Kanji',reading:'Membaca',general:'Chat Sensei',exam:'Pembahasan ujian',news:'Frasa berita',dictionary:'Kamus',anki:'Flashcard',daily:'Sensei hari ini',roleplay:'Roleplay SSW'};
+      var row=function(cells){return NM.el('tr',{},cells.map(function(c){return NM.el('td',{text:String(c)})}))};
+      var table=function(head,rows){return NM.el('div',{style:'overflow-x:auto'},[NM.el('table',{},[NM.el('thead',{},[NM.el('tr',{},head.map(function(h){return NM.el('th',{text:h})}))]),NM.el('tbody',{},rows)])])};
+      var days=Object.keys(byDay).sort().reverse().map(function(k){var x=byDay[k];return row([k,x.answers,x.cached,usd(x.cost),x.ads,usd(x.rev),usd(x.rev-x.cost)])});
+      var srcs=Object.keys(bySrc).sort().map(function(k){var y=bySrc[k];return row([SRC[k]||k,y.answers,y.answers?Math.round(100*y.cached/y.answers)+'%':'-',usd(y.cost)])});
+      report.innerHTML='';
+      report.appendChild(NM.el('p',{},[NM.el('b',{text:'Total: biaya '+usd(tot.cost)+' · pendapatan iklan '+usd(tot.rev)+' · selisih '+usd(net)}),NM.el('span',{class:'muted',text:net>=0?' (tertutup iklan)':' (belum tertutup iklan)'})]));
+      if(!tot.answers&&!tot.ads){report.appendChild(NM.el('p',{class:'muted',text:'Belum ada pemakaian dalam 14 hari terakhir.'}));return}
+      report.appendChild(table(['Fitur','Jawaban','Dari cache','Biaya'],srcs));
+      report.appendChild(table(['Hari (WIB)','Jawaban','Dari cache','Biaya','Iklan','Pendapatan','Selisih'],days));
+    }).catch(function(er){if(alive)report.innerHTML='<div class="msg err">'+NM.esc(er.message||'Gagal memuat laporan.')+'</div>'});
     root.innerHTML='';root.appendChild(wrap);
   }).catch(function(e){
     if(!alive)return;

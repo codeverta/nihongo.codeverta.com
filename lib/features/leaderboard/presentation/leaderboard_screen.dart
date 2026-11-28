@@ -8,16 +8,23 @@ import 'package:nihongo_master/core/theme/app_theme.dart';
 import 'package:nihongo_master/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:nihongo_master/features/leaderboard/data/leaderboard_repository.dart';
 import 'package:nihongo_master/features/leaderboard/presentation/leaderboard_copy.dart';
+import 'package:nihongo_master/features/profile/presentation/widgets/edit_display_name_sheet.dart';
 import 'package:nihongo_master/features/profile/presentation/widgets/profile_avatar.dart';
+import 'package:nihongo_master/shared/presentation/widgets/motion.dart';
 
-/// Global XP leaderboard: "Minggu ini" (default) and "Sepanjang masa".
+/// Global XP leaderboard: "Minggu ini" (default), "Sepanjang masa" and the
+/// podiums of past weeks ("Riwayat").
 class LeaderboardScreen extends StatelessWidget {
-  const LeaderboardScreen({super.key});
+  const LeaderboardScreen({this.initialTab = 0, super.key});
+
+  /// 2 opens "Riwayat" (used by the home "Juara minggu lalu" card).
+  final int initialTab;
 
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
+      initialIndex: initialTab.clamp(0, 2),
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Leaderboard'),
@@ -25,6 +32,7 @@ class LeaderboardScreen extends StatelessWidget {
             tabs: [
               Tab(text: 'Minggu ini'.localized(context)),
               Tab(text: 'Sepanjang masa'.localized(context)),
+              Tab(text: 'Riwayat'.localized(context)),
             ],
           ),
         ),
@@ -34,6 +42,7 @@ class LeaderboardScreen extends StatelessWidget {
             children: [
               _LeaderboardTab(period: LeaderboardPeriod.week),
               _LeaderboardTab(period: LeaderboardPeriod.all),
+              _HistoryTab(),
             ],
           ),
         ),
@@ -135,6 +144,7 @@ class _Board extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
+        if (signedIn && me != null && !me!.hidden) const _EditNameLink(),
         if (entries.isEmpty)
           _Message(
             key: const Key('leaderboard-empty'),
@@ -169,6 +179,159 @@ class _Board extends StatelessWidget {
             ),
         ],
       ],
+    );
+  }
+}
+
+/// Podium of each of the last 12 closed weeks, newest first.
+class _HistoryTab extends ConsumerWidget {
+  const _HistoryTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final history = ref.watch(leaderboardHistoryProvider);
+    final signedIn = ref.watch(
+      authControllerProvider.select((s) => s.user != null),
+    );
+    Future<void> refresh() async {
+      ref.invalidate(leaderboardHistoryProvider);
+      await ref.read(leaderboardHistoryProvider.future);
+    }
+
+    return history.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => _Message(
+        key: const Key('leaderboard-history-error'),
+        icon: Icons.cloud_off_rounded,
+        text: error is LeaderboardOffline
+            ? 'Butuh koneksi internet'.localized(context)
+            : 'Riwayat leaderboard belum dapat dimuat'.localized(context),
+        onRetry: refresh,
+      ),
+      data: (cached) {
+        final weeks = cached.data.weeks;
+        return RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView(
+            key: const PageStorageKey('leaderboard-history'),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              if (weeks.isEmpty)
+                _Message(
+                  key: const Key('leaderboard-history-empty'),
+                  icon: Icons.history_rounded,
+                  text:
+                      'Belum ada minggu yang selesai. Juara pertama diumumkan Senin depan!'
+                          .localized(context),
+                )
+              else
+                for (final week in weeks)
+                  _HistoryWeekCard(
+                    key: ValueKey('leaderboard-history-${week.weekStart}'),
+                    week: week,
+                    signedIn: signedIn,
+                  ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HistoryWeekCard extends StatelessWidget {
+  const _HistoryWeekCard({
+    required this.week,
+    required this.signedIn,
+    super.key,
+  });
+
+  final LeaderboardHistoryWeek week;
+  final bool signedIn;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final copy = LeaderboardCopy.of(context);
+    final me = week.me;
+    final entries = [
+      for (final p in week.podium)
+        LeaderboardEntry(
+          rank: p.rank,
+          displayName: copy.historyName(
+            p.displayName,
+            p.tag,
+            anonymous: p.anonymous,
+          ),
+          tag: p.tag,
+          xp: p.xp,
+          photoUrl: p.anonymous ? null : p.photoUrl,
+        ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SakuraCard(
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              copy.weekRange(week.weekStart),
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (entries.isNotEmpty)
+              _Podium(entries: entries, myRank: me?.rank ?? 0),
+            if (signedIn) ...[
+              const SizedBox(height: 12),
+              Text(
+                me == null
+                    ? copy.notRankedThatWeek
+                    : copy.myHistoryRank(me.rank, me.xp),
+                key: const Key('leaderboard-history-me'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: me == null ? null : FontWeight.w700,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Users often notice their real name is public only here, so the rename
+/// sheet is one tap away. Shared demo/reviewer accounts cannot rename.
+class _EditNameLink extends ConsumerWidget {
+  const _EditNameLink();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final canRename = ref.watch(
+      authControllerProvider.select((s) => s.user?.canPurchase ?? false),
+    );
+    if (!canRename) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Center(
+        child: TextButton.icon(
+          key: const Key('leaderboard-edit-name'),
+          onPressed: () async {
+            if (await showEditDisplayNameSheet(context)) {
+              ref
+                ..invalidate(leaderboardPageProvider(LeaderboardPeriod.week))
+                ..invalidate(leaderboardPageProvider(LeaderboardPeriod.all));
+            }
+          },
+          icon: const Icon(Icons.edit_outlined, size: 18),
+          label: Text('Ubah nama tampilan'.localized(context)),
+        ),
+      ),
     );
   }
 }

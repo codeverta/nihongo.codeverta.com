@@ -17,10 +17,11 @@ const (
 	GroupNews       Group = "news"
 	GroupJobs       Group = "jobs"
 	GroupXP         Group = "xp" // double XP after a finished activity
+	GroupAI         Group = "ai" // Sensei: exam explanations and styles
 )
 
 // Groups lists every group in display order.
-var Groups = []Group{GroupLessons, GroupAnki, GroupSimulation, GroupNews, GroupJobs, GroupXP}
+var Groups = []Group{GroupLessons, GroupAnki, GroupSimulation, GroupNews, GroupJobs, GroupXP, GroupAI}
 
 // GroupOf maps a stored content key to its group. A spent simulation credit is
 // stored as a simulation attempt and still counts as a simulation.
@@ -42,6 +43,8 @@ func GroupOf(contentKey string) (Group, bool) {
 		return GroupJobs, true
 	case k == KindXPBoost:
 		return GroupXP, true
+	case k == KindExamExplain || k == KindAIStyle || k == KindAIRoleplay:
+		return GroupAI, true
 	}
 	return "", false
 }

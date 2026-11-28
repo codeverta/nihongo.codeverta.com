@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nihongo_master/core/ads/ad_widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_sheet.dart';
 import 'package:nihongo_master/features/exam/data/diagnostic_repository.dart';
 import 'package:nihongo_master/features/exam/presentation/widgets/diagnostic_widgets.dart';
 import 'package:nihongo_master/core/gamification/xp_gain.dart';
@@ -253,6 +254,11 @@ class _ResultState extends State<DiagnosticResultView> {
         Text(
           review['explanation'] as String,
           style: const TextStyle(height: 1.7),
+        ),
+        const SizedBox(height: 12),
+        AskSenseiExamButton(
+          attemptId: widget.result['attemptId'] as String? ?? '',
+          questionId: q['id'] as String? ?? '',
         ),
         const SizedBox(height: 12),
       ],

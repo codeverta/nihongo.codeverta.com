@@ -14,6 +14,7 @@ class FuriganaText extends StatefulWidget {
     required this.showFurigana,
     required this.onLookup,
     this.style,
+    this.onExplain,
     super.key,
   });
   final String text;
@@ -21,6 +22,10 @@ class FuriganaText extends StatefulWidget {
   final bool showFurigana;
   final TextStyle? style;
   final ValueChanged<List<NewsToken>> onLookup;
+
+  /// When set, the selection menu offers "Tanya Sensei" with the selected
+  /// source text.
+  final ValueChanged<String>? onExplain;
   @override
   State<FuriganaText> createState() => _FuriganaTextState();
 }
@@ -122,6 +127,25 @@ class _FuriganaTextState extends State<FuriganaText> {
                       if (tokens.isNotEmpty) widget.onLookup(tokens);
                     },
                   ),
+                  if (widget.onExplain case final explain?)
+                    ContextMenuButtonItem(
+                      label: 'Tanya Sensei'.localized(context),
+                      onPressed: () {
+                        final selection = state.textEditingValue.selection;
+                        state.hideToolbar();
+                        if (!selection.isValid || selection.isCollapsed) return;
+                        final start = selection.start.clamp(
+                          0,
+                          widget.text.length,
+                        );
+                        final end = selection.end.clamp(
+                          start,
+                          widget.text.length,
+                        );
+                        final text = widget.text.substring(start, end).trim();
+                        if (text.isNotEmpty) explain(text);
+                      },
+                    ),
                   ...state.contextMenuButtonItems,
                 ],
               ),

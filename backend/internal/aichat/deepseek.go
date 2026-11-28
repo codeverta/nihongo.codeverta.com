@@ -23,6 +23,8 @@ type CompletionRequest struct {
 	Messages    []ChatMessage
 	MaxTokens   int
 	Temperature float64
+	// JSON switches on DeepSeek's JSON output mode.
+	JSON bool
 }
 
 type TokenUsage struct {
@@ -80,6 +82,9 @@ func (c *DeepSeekClient) Stream(ctx context.Context, req CompletionRequest, onDe
 		"max_tokens":     req.MaxTokens,
 		"temperature":    req.Temperature,
 		"stream_options": map[string]bool{"include_usage": true},
+	}
+	if req.JSON {
+		payload["response_format"] = map[string]string{"type": "json_object"}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

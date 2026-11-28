@@ -9,6 +9,9 @@ import 'package:nihongo_master/shared/presentation/widgets/motion.dart';
 
 const leaderboardPath = '/leaderboard';
 
+/// Opens the leaderboard on its "Riwayat" tab.
+const leaderboardHistoryPath = '/leaderboard?tab=history';
+
 /// Rank line inside the Beranda progress card. Only calls `/me/leaderboard`.
 class HomeLeaderboardRankRow extends ConsumerWidget {
   const HomeLeaderboardRankRow({super.key});
@@ -55,10 +58,16 @@ class HomeLeaderboardGuestRow extends StatelessWidget {
 }
 
 class _LeaderboardLine extends StatelessWidget {
-  const _LeaderboardLine({required this.text, required this.onTap, super.key});
+  const _LeaderboardLine({
+    required this.text,
+    required this.onTap,
+    this.emoji = '🏆',
+    super.key,
+  });
 
   final String text;
   final VoidCallback onTap;
+  final String emoji;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +83,7 @@ class _LeaderboardLine extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
               children: [
-                const Text('🏆', style: TextStyle(fontSize: 18)),
+                Text(emoji, style: const TextStyle(fontSize: 18)),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -91,6 +100,37 @@ class _LeaderboardLine extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Juara minggu lalu" card, Monday to Wednesday (WIB) after a week closed.
+/// Shown to guests too; opens the "Riwayat" tab.
+class HomeChampionCard extends ConsumerWidget {
+  const HomeChampionCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final week = ref.watch(lastWeekChampionProvider).valueOrNull;
+    if (week == null) return const SizedBox.shrink();
+    final winner = week.podium.first;
+    final copy = LeaderboardCopy.of(context);
+    final name = copy.historyName(
+      winner.displayName,
+      winner.tag,
+      anonymous: winner.anonymous,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SakuraCard(
+        key: const Key('home-champion-card'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: _LeaderboardLine(
+          text: copy.champion(name, winner.xp),
+          emoji: '🥇',
+          onTap: () => context.push(leaderboardHistoryPath),
         ),
       ),
     );

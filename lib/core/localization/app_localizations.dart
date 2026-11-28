@@ -685,6 +685,8 @@ extension LocalizedAppCopy on String {
 }
 
 const _englishCopy = <String, String>{
+  'Tautan tidak dapat dibuka. Coba lagi.':
+      'The link could not be opened. Please try again.',
   'Import deck': 'Import deck',
   'Export deck': 'Export deck',
   'Personal': 'Personal',
@@ -1626,6 +1628,92 @@ const _englishCopy = <String, String>{
   'Profil, progress, achievement, dan sesi login akan dihapus. Pembayaran store tidak otomatis direfund. Bukti transaksi minimum disimpan untuk restore dan mencegah penyalahgunaan. Setelah membuat akun baru, gunakan Restore dengan akun store pembeli.':
       'Your profile, progress, achievements, and login session will be deleted. Store payments are not automatically refunded. A minimum transaction record is retained to support restores and prevent abuse. After creating a new account, use Restore with the purchasing store account.',
   'Ubah foto profil': 'Change profile photo',
+  'Ubah nama tampilan': 'Change display name',
+  'Streak': 'Streak',
+  'Pulihkan streak': 'Restore streak',
+  'Pulihkan streak {n} hari': 'Restore your {n}-day streak',
+  'Pulihkan': 'Restore',
+  'Nanti': 'Later',
+  'Streak harianmu telah berakhir': 'Your daily streak has ended',
+  'Tampilkan banner': 'Show banners',
+  'Sembunyikan banner': 'Hide banners',
+  'Opsi banner': 'Banner options',
+  'Pulihkan sekarang dan streak-mu kembali jadi {n} hari.':
+      'Restore it now and your streak goes back to {n} days.',
+  'Kamu melewatkan {n} hari. Pulihkan supaya streak-mu kembali jadi {streak} hari.':
+      'You missed {n} day(s). Restore them to get your {streak}-day streak back.',
+  'Bisa dipulihkan sampai {date}.': 'You can restore it until {date}.',
+  '{done} dari {total} hari dipulihkan': '{done} of {total} days restored',
+  'Pulihkan gratis ({n} tersisa bulan ini)':
+      'Restore free ({n} left this month)',
+  'Tonton iklan {i} dari {n}': 'Watch ad {i} of {n}',
+  'Tonton iklan untuk memulihkan': 'Watch an ad to restore',
+  'Iklan belum tersedia, coba lagi sebentar.':
+      'No ad available yet. Try again in a moment.',
+  'Iklan ditutup sebelum selesai. Tonton sampai habis untuk memulihkan streak.':
+      'The ad was closed early. Watch it to the end to restore your streak.',
+  'Belum dapat memulihkan streak. Periksa koneksi lalu coba lagi.':
+      "Couldn't restore your streak. Check your connection and try again.",
+  'Streak dipulihkan!': 'Streak restored!',
+  'Streak-mu sekarang {n} hari.': 'Your streak is now {n} days.',
+  'Milestone {days} hari tercapai: +{xp} XP bonus':
+      '{days}-day milestone reached: +{xp} bonus XP',
+  'Lanjut belajar': 'Keep learning',
+  'Streak hari ini aman. Sampai jumpa besok!':
+      "Today's streak is safe. See you tomorrow!",
+  'Masuk untuk menyimpan streak': 'Sign in to keep your streak',
+  '{n} hari': '{n} days',
+  'Rekor terpanjang: {n} hari': 'Longest streak: {n} days',
+  'Milestone berikutnya: {days} hari (+{xp} XP) — {left} hari lagi':
+      'Next milestone: {days} days (+{xp} XP) — {left} days to go',
+  'Milestone': 'Milestones',
+  '{days} hari · +{xp} XP': '{days} days · +{xp} XP',
+  'Pulihkan gratis bulan ini: {left} dari {total} hari':
+      'Free restores this month: {left} of {total} days',
+  'Atur pengingat streak': 'Set streak reminder',
+  'Bulan sebelumnya': 'Previous month',
+  'Bulan berikutnya': 'Next month',
+  'Dipulihkan': 'Restored',
+  'Streak belum dapat dimuat': "Streak couldn't be loaded",
+  'Pengingat streak': 'Streak reminder',
+  'Hanya dikirim jika streak-mu belum aman hari itu.':
+      "Only sent when your streak isn't safe yet that day.",
+  'Jam pengingat': 'Reminder time',
+  'Streak {n} harimu hampir putus 🔥':
+      'Your {n}-day streak is about to break 🔥',
+  'Selesaikan 1 kuis hari ini supaya streak-mu tetap menyala.':
+      'Finish 1 quiz today to keep your streak alive.',
+  'Pengingat harian saat streak-mu belum aman.':
+      "Daily reminder when your streak isn't safe yet.",
+  'Milestone {n} hari!': '{n}-day milestone!',
+  'Streak {n} hari!': '{n}-day streak!',
+  '+{xp} XP bonus streak': '+{xp} streak bonus XP',
+  'Hari ini tidak bisa dipulihkan lagi.': "This day can't be restored anymore.",
+  'Jatah pulihkan gratis bulan ini sudah habis. Tonton iklan untuk memulihkan.':
+      "This month's free restores are used up. Watch an ad to restore.",
+  'Riwayat': 'History',
+  'Riwayat leaderboard belum dapat dimuat':
+      "Leaderboard history couldn't be loaded",
+  'Belum ada minggu yang selesai. Juara pertama diumumkan Senin depan!':
+      'No week has finished yet. The first champion is announced next Monday!',
+  'Nama tampilan': 'Display name',
+  'Nama tampilan disimpan.': 'Display name saved.',
+  'Nama ini tampil di profil dan leaderboard. Hindari nama lengkap, email, atau nomor HP. Nama bisa diubah sekali setiap 7 hari.':
+      'This name appears on your profile and the leaderboard. Avoid your full name, email or phone number. You can change it once every 7 days.',
+  'Nama bisa diubah lagi pada {date}.':
+      'You can change your name again on {date}.',
+  'Nama akun ini tidak bisa diubah.': "This account's name can't be changed.",
+  'Masuk ke akun untuk mengubah nama.': 'Sign in to change your name.',
+  'Nama harus 2–30 karakter.': 'Names must be 2–30 characters.',
+  'Nama berisi karakter yang tidak didukung.':
+      'The name contains unsupported characters.',
+  'Nama tidak boleh berisi alamat email.':
+      "Names can't contain an email address.",
+  'Nama tidak boleh berisi link.': "Names can't contain a link.",
+  'Nama tidak boleh berisi nomor telepon.':
+      "Names can't contain a phone number.",
+  'Nama baru bisa diubah lagi 7 hari setelah perubahan terakhir.':
+      'You can change your name again 7 days after the last change.',
   'Memuat profil...': 'Loading profile…',
   'Sekali bayar, belajar selamanya.': 'One payment, lifetime learning.',
   'Statistik pembelajaran': 'Learning statistics',

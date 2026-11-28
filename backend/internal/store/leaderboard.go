@@ -96,6 +96,18 @@ func totalXP(awards []xpAward) int {
 	return total
 }
 
+// weeklyXP is the part of awards that counts for the weekly leaderboard:
+// everything except streak milestone bonuses.
+func weeklyXP(awards []xpAward) int {
+	total := 0
+	for _, a := range awards {
+		if a.Source != xpSourceStreakMilestone {
+			total += a.Amount
+		}
+	}
+	return total
+}
+
 // leaderboardWeekStart is Monday 00:00 Asia/Jakarta for everyone.
 func leaderboardWeekStart(at time.Time) time.Time {
 	local := at.In(studyLocation)
@@ -136,6 +148,9 @@ type leaderboardState struct {
 	lastWeekStart  string
 	lastWeek       map[string]WeeklyResult
 	lastClosedWeek string // used when no database is configured
+	// podiums and myHistory hold closed weeks when no database is configured.
+	podiums   map[string][]podiumResult
+	myHistory map[string]map[string]WeeklyResult
 
 	snapMu   sync.Mutex
 	snapshot *lbSnapshot
@@ -247,7 +262,8 @@ func (s *MemoryStore) persistXPLocked(userID string, next *gamificationState, aw
 	}
 	at = at.UTC()
 	key := weekKey(leaderboardWeekStart(at))
-	weekXP := s.lb.weekly[key][userID].XP + awarded
+	weekly := weeklyXP(awards)
+	weekXP := s.lb.weekly[key][userID].XP + weekly
 	return s.ormWriter.Transaction(func(tx *gorm.DB) error {
 		reached := at
 		if err := tx.Clauses(clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"state", "xp_total", "reached_at"})}).Create(&database.GamificationUser{UserID: userID, State: raw, XPTotal: next.XP, ReachedAt: &reached}).Error; err != nil {
@@ -261,6 +277,9 @@ func (s *MemoryStore) persistXPLocked(userID string, next *gamificationState, aw
 		}
 		if err := tx.Create(&events).Error; err != nil {
 			return err
+		}
+		if weekly <= 0 {
+			return nil
 		}
 		return tx.Clauses(clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"xp", "reached_at"})}).Create(&database.WeeklyScore{WeekStart: key, UserID: userID, XP: weekXP, ReachedAt: at}).Error
 	})
@@ -781,6 +800,9 @@ func (s *MemoryStore) closeWeek(ctx context.Context, week string, now time.Time)
 		if err := s.grantWeeklyAchievementsLocked(r.UserID, r.Rank, now); err != nil {
 			return err
 		}
+	}
+	if !persistent {
+		s.rememberPodiumLocked(week, results)
 	}
 	s.lb.lastWeekStart = week
 	s.lb.lastWeek = make(map[string]WeeklyResult, len(results))

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,8 @@ import 'package:nihongo_master/core/localization/app_localizations.dart';
 import 'package:nihongo_master/core/network/dio_client.dart';
 import 'package:nihongo_master/core/settings/display_preferences.dart';
 import 'package:nihongo_master/core/widgets/skeleton.dart';
+import 'package:nihongo_master/features/ai_chat/data/ai_chat_repository.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_sheet.dart';
 import 'package:nihongo_master/features/dictionary/data/dictionary_repository.dart';
 import 'package:nihongo_master/features/dictionary/domain/dictionary_models.dart';
 import 'package:nihongo_master/features/dictionary/presentation/dictionary_details.dart';
@@ -1023,6 +1027,27 @@ class NewsReaderScreen extends ConsumerStatefulWidget {
 }
 
 class _NewsReaderScreenState extends ConsumerState<NewsReaderScreen> {
+  /// Asks Sensei about a phrase selected in the article. The server accepts
+  /// one or two sentences that really appear in the article.
+  void _explain(BuildContext context, String text) {
+    if (text.runes.length > aiMaxPhraseLength) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Pilih satu atau dua kalimat saja.'.localized(context)),
+        ),
+      );
+      return;
+    }
+    unawaited(
+      showAiChatSheet(
+        context,
+        (type: AiLessonType.news, lessonId: widget.id),
+        autoChip: AiChip.phrase,
+        autoText: text,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final furigana = ref.watch(displayPreferencesProvider).furigana;
@@ -1130,6 +1155,7 @@ class _NewsReaderScreenState extends ConsumerState<NewsReaderScreen> {
                             : FontWeight.normal,
                       ),
                       onLookup: (tokens) => _lookup(context, tokens),
+                      onExplain: (text) => _explain(context, text),
                     ),
                   ),
                 // One native ad once the article is read, never inside it.

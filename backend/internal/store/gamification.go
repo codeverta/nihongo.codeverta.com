@@ -62,6 +62,15 @@ type gamificationState struct {
 	Timezone                string
 	// XPDays caps the daily XP sources (Anki, re-pass, daily goal).
 	XPDays map[string]*xpDay `json:",omitempty"`
+	// RestoredDays are missed days kept in the streak by a rewarded ad or a
+	// Lifetime free restore. They count for the streak only, never as study
+	// time or active days.
+	RestoredDays map[string]time.Time `json:",omitempty"`
+	// FreeRestores counts Lifetime free restores per month ("2006-01").
+	FreeRestores map[string]int `json:",omitempty"`
+	// MilestoneRuns maps a milestone ("7") to the first day of the run that
+	// was paid its bonus, so each run pays each milestone once.
+	MilestoneRuns map[string]string `json:",omitempty"`
 }
 type GamificationSummary struct {
 	XP               int                  `json:"xp"`
@@ -419,10 +428,16 @@ func (s *MemoryStore) recordStudyLocked(userID string, event studyEvent) (domain
 		next.pruneXPDays(event.At)
 		next.XP += totalXP(awards)
 	}
+	milestone, bonus := applyStreakMilestones(current, next, event.At)
 	if event.Kind != "ssw-practice" {
 		unlockAchievements(next, event.At)
 	}
-	gain := domain.XPGain{Awarded: totalXP(awards), Total: next.XP, CompletionID: event.ID, Kind: completionKind(event.Kind)}
+	// The milestone bonus is not part of Awarded: it is never doubled and
+	// never counts for the weekly leaderboard.
+	gain := domain.XPGain{Awarded: totalXP(awards), Total: next.XP, CompletionID: event.ID, Kind: completionKind(event.Kind), StreakMilestone: milestone, StreakBonusXP: bonus}
+	before, _ := currentRun(current, event.At)
+	after, _ := currentRun(next, event.At)
+	gain.StreakExtended = after > before
 	gain.Streak, _ = studyStreaks(next, event.At)
 	if gain.Awarded > 0 && gain.Kind != "" {
 		recorded := s.gamificationNow().UTC()
@@ -440,10 +455,17 @@ func (s *MemoryStore) recordStudyLocked(userID string, event studyEvent) (domain
 		record.Result.XP = &stored
 		next.OfflinePracticeAttempts[event.OfflinePracticeAttemptID] = record
 	}
-	if err = s.persistXPLocked(userID, next, awards, event.At); err != nil {
+	persisted := awards
+	if bonus > 0 {
+		persisted = append(append([]xpAward(nil), awards...), xpAward{bonus, xpSourceStreakMilestone})
+	}
+	if err = s.persistXPLocked(userID, next, persisted, event.At); err != nil {
 		return domain.XPGain{}, fmt.Errorf("persist study reward: %w", err)
 	}
 	s.recordXPLocked(userID, next.XP, totalXP(awards), event.At)
+	if bonus > 0 {
+		s.lb.allTime[userID] = lbScore{XP: next.XP, ReachedAt: event.At.UTC()}
+	}
 	s.gamification[userID] = next
 	if event.Progress != nil {
 		if s.progress[userID] == nil {
@@ -514,45 +536,6 @@ func unlockAchievements(state *gamificationState, at time.Time) {
 	}
 }
 
-func studyStreaks(state *gamificationState, now time.Time) (int, int) {
-	dates := make([]string, 0, len(state.Days))
-	for day := range state.Days {
-		dates = append(dates, day)
-	}
-	sort.Strings(dates)
-	best, run := 0, 0
-	previous := time.Time{}
-	location := studyTimezone(state)
-	for _, day := range dates {
-		date, err := time.ParseInLocation("2006-01-02", day, location)
-		if err != nil {
-			continue
-		}
-		if date.Equal(previous.AddDate(0, 0, 1)) {
-			run++
-		} else {
-			run = 1
-		}
-		if run > best {
-			best = run
-		}
-		previous = date
-	}
-	today := now.In(location)
-	date := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, location)
-	if _, ok := state.Days[date.Format("2006-01-02")]; !ok {
-		date = date.AddDate(0, 0, -1)
-	}
-	current := 0
-	for {
-		if _, ok := state.Days[date.Format("2006-01-02")]; !ok {
-			break
-		}
-		current++
-		date = date.AddDate(0, 0, -1)
-	}
-	return current, best
-}
 func gamificationAchievements(state *gamificationState, now time.Time) []domain.Achievement {
 	counts := map[string]int{}
 	total := 0

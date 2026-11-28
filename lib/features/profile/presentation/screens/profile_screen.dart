@@ -7,11 +7,13 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:nihongo_master/core/app_review/rate_app_link.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
+import 'package:nihongo_master/core/widgets/built_by_credit.dart';
 import 'package:nihongo_master/core/widgets/legal_links.dart';
 import 'package:nihongo_master/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:nihongo_master/features/home/presentation/controllers/home_controller.dart';
 import 'package:nihongo_master/features/profile/data/gamification_repository.dart';
 import 'package:nihongo_master/features/profile/presentation/screens/attributions_screen.dart';
+import 'package:nihongo_master/features/profile/presentation/widgets/edit_display_name_sheet.dart';
 import 'package:nihongo_master/features/profile/presentation/widgets/gamification_widgets.dart';
 import 'package:nihongo_master/features/profile/presentation/widgets/profile_avatar.dart';
 
@@ -53,6 +55,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const LegalLinks(),
               const AttributionsLink(),
               const RateAppLink(),
+              const BuiltByCredit(),
             ],
           ),
         ),
@@ -163,6 +166,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 const LegalLinks(),
                 const AttributionsLink(),
                 const RateAppLink(),
+                const BuiltByCredit(),
               ],
             ),
           ),
@@ -302,11 +306,27 @@ class _ProfileHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                user?.displayName ?? 'Nihongo Learner',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      user?.displayName ?? 'Nihongo Learner',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  if (user != null && user!.canPurchase)
+                    IconButton(
+                      key: const Key('edit-display-name'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Ubah nama tampilan'.localized(context),
+                      onPressed: () => showEditDisplayNameSheet(context),
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                    ),
+                ],
               ),
               const SizedBox(height: 4),
               Text(

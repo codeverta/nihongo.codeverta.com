@@ -164,6 +164,7 @@ var accountAchievementEnglish = map[string]accountAchievementText{
 	"level-n1":        {"N1 Summit", "Pass 10 N1 lessons."},
 	"streak-3":        {"Getting Into It", "Study 3 days in a row."},
 	"streak-14":       {"Two Full Weeks", "Study 14 days in a row."},
+	"streak-50":       {"Fifty Days", "Study 50 days in a row."},
 	"streak-60":       {"Two Months Unbroken", "Study 60 days in a row."},
 	"streak-100":      {"One Hundred Days", "Study 100 days in a row."},
 	"streak-365":      {"A Full Year", "Study 365 days in a row."},
