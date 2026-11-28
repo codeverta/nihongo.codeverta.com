@@ -35,13 +35,17 @@ const (
 	// activity's completion ID (for example "grammar:<attempt>"). It is only
 	// ever verified by SSV and then consumed; it never becomes an unlock.
 	KindXPBoost Kind = "xp-boost"
+	// KindStreakRestore keeps one missed study day in the streak. Its ID is
+	// the day ("2006-01-02"). Like KindXPBoost it is only verified by SSV and
+	// then consumed, never an unlock, and has no fallback and no daily cap.
+	KindStreakRestore Kind = "streak-restore"
 )
 
 // clientKinds are the kinds an app may ask to unlock.
 var clientKinds = map[Kind]bool{
 	KindGrammar: true, KindKanji: true, KindReading: true, KindVocab: true,
 	KindAnki: true, KindSimulation: true, KindNews: true, KindJob: true,
-	KindXPBoost: true,
+	KindXPBoost: true, KindStreakRestore: true,
 }
 
 var kinds = func() map[Kind]bool {

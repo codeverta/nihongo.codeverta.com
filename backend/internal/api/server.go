@@ -529,7 +529,10 @@ func decodeJSON(r *http.Request, target any) error {
 func writeStoreError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrInvalid):
-		writeError(w, http.StatusUnprocessableEntity, "invalid_input", err.Error())
+		// Wrapped errors carry a user-facing reason after "invalid input: ".
+		writeError(w, http.StatusUnprocessableEntity, "invalid_input", strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "))
+	case errors.Is(err, store.ErrDisplayNameCooldown):
+		writeError(w, http.StatusTooManyRequests, "name_cooldown", "Nama baru bisa diubah lagi 7 hari setelah perubahan terakhir.")
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, store.ErrPremium):

@@ -51,7 +51,9 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .login form .sub{color:var(--muted);margin:4px 0 24px}
 .field{display:block;margin-bottom:14px}
 .field span{display:block;font-size:12.5px;font-weight:700;margin-bottom:6px}
-.input{width:100%;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);padding:0 14px;transition:border-color .2s,box-shadow .2s}
+.input{width:100%;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;padding:0 14px;transition:border-color .2s,box-shadow .2s}
+.input::placeholder{color:var(--muted);opacity:.8}
+:root{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
 .input:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 4px var(--primarySoft)}
 .pw{position:relative}.pw .input{padding-right:46px}
 .pw button{position:absolute;right:6px;top:6px;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
@@ -598,7 +600,10 @@ function openUser(id){var u=(state.users||[]).find(function(x){return x.id===id}
   $('drawerBody').innerHTML='<div class="profile">'+avatar(u,true)+'<div><h3>'+esc(u.displayName||'(tanpa nama)')+'</h3><div class="muted">'+esc(u.email)+'</div><div style="margin-top:6px">'+planBadge(u)+'</div></div></div>'+
   '<div class="stats"><div><b>'+u.level+'</b><small>Level</small></div><div><b>'+u.xp.toLocaleString('id-ID')+'</b><small>XP</small></div><div><b>'+u.streakDays+'</b><small>Streak</small></div><div><b>'+u.lessonsCompleted+'</b><small>Lesson</small></div><div><b>'+u.examsCompleted+'</b><small>Ujian</small></div><div><b>'+u.activeDays+'</b><small>Hari aktif</small></div></div>'+
   '<dl class="meta"><dt>Aktivitas terakhir</dt><dd>'+esc(u.lastActivity||'—')+'</dd><dt>Waktu</dt><dd>'+fullDate(u.lastActiveAt)+' <span class="muted">('+ago(u.lastActiveAt)+')</span></dd><dt>Masuk via</dt><dd>'+(u.provider==='google'?'Google':'Email & password')+'</dd><dt>Zona waktu</dt><dd>'+esc(u.timezone||'—')+'</dd><dt>ID</dt><dd class="muted">'+esc(u.id)+'</dd></dl>'+
-  '<div style="margin-top:16px"><b>Leaderboard</b><p class="muted" style="margin:4px 0 10px">'+(u.leaderboardExcluded?'Akun ini dikecualikan dari leaderboard. XP tidak berubah dan pengguna tidak diberi tahu.':'Akun ini tampil di leaderboard jika punya XP.')+'</p><button class="btn ghost" id="lbToggle" type="button">'+(u.leaderboardExcluded?'Tampilkan lagi di leaderboard':'Keluarkan dari leaderboard')+'</button></div>';
+  '<div style="margin-top:16px"><b>Leaderboard</b><p class="muted" style="margin:4px 0 10px">'+(u.leaderboardExcluded?'Akun ini dikecualikan dari leaderboard. XP tidak berubah dan pengguna tidak diberi tahu.':'Akun ini tampil di leaderboard jika punya XP.')+'</p><button class="btn ghost" id="lbToggle" type="button">'+(u.leaderboardExcluded?'Tampilkan lagi di leaderboard':'Keluarkan dari leaderboard')+'</button></div>'+
+  '<div style="margin-top:16px"><b>Nama tampilan</b><p class="muted" style="margin:4px 0 10px">Reset jika nama berisi data pribadi atau kata tidak pantas. Pengguna tampil sebagai "Pelajar #…" dan bisa langsung memilih nama baru.</p><button class="btn ghost" id="nameReset" type="button">Reset nama tampilan</button></div>';
+  $('nameReset').onclick=function(){var b=this;if(!confirm('Reset nama tampilan pengguna ini?'))return;b.disabled=true;
+    api('/v1/admin/users/'+encodeURIComponent(u.id)+'/reset-name',{method:'POST'}).then(function(){toast('Nama tampilan direset');openUser(u.id);if(location.hash==='#/users')renderTable()}).catch(function(x){toast(x.message);b.disabled=false})};
   $('lbToggle').onclick=function(){var b=this,next=!u.leaderboardExcluded;b.disabled=true;
     api('/v1/admin/users/'+encodeURIComponent(u.id)+'/leaderboard',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({excluded:next})}).then(function(){u.leaderboardExcluded=next;toast(next?'Dikeluarkan dari leaderboard':'Tampil lagi di leaderboard');openUser(u.id);if(location.hash==='#/users')renderTable()}).catch(function(x){toast(x.message);b.disabled=false})};
   $('drawer').classList.add('on');$('drawer').setAttribute('aria-hidden','false');$('scrim').classList.add('on')}

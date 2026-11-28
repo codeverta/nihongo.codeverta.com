@@ -38,6 +38,8 @@ type account struct {
 	// CustomDisplayName is the name the user typed in the app. It wins over
 	// the Google name, which is refreshed on every Google sign-in.
 	CustomDisplayName string `json:",omitempty"`
+	// NameChangedAt is when the user last changed CustomDisplayName.
+	NameChangedAt time.Time `json:",omitempty"`
 	Timezone          string
 	PasswordHash      []byte
 	GoogleSub         string
@@ -247,6 +249,9 @@ func (s *MemoryStore) Profile(userID string) domain.Profile {
 		profile.Level = 1 + state.XP/500
 		profile.StreakDays, _ = studyStreaks(state, s.gamificationNow())
 	}
+	if _, a, found := s.accountByIDLocked(userID); found {
+		profile.NameChangeAvailableAt = nameChangeAvailableAt(a)
+	}
 	return profile
 }
 
@@ -295,39 +300,6 @@ func (s *MemoryStore) UpdateStudyTimezone(userID, timezone string) (domain.Profi
 	for email, account := range updatedAccounts {
 		s.accounts[email] = account
 	}
-	s.profiles[userID] = profile
-	return profile, nil
-}
-
-func (s *MemoryStore) UpdateProfile(userID, displayName, target string) (domain.Profile, error) {
-	if strings.TrimSpace(displayName) == "" || strings.TrimSpace(target) == "" {
-		return domain.Profile{}, ErrInvalid
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	name := strings.TrimSpace(displayName)
-	// Persist the edited name on the account so a later Google sign-in does
-	// not replace it with the Google name.
-	for email, existing := range s.accounts {
-		if existing.ID != userID {
-			continue
-		}
-		existing.CustomDisplayName = name
-		if s.billingEnabled {
-			raw, err := json.Marshal(existing)
-			if err != nil {
-				return domain.Profile{}, err
-			}
-			if err = s.ormWriter.Clauses(clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"state"})}).Create(&database.Account{ID: existing.ID, Email: email, State: raw}).Error; err != nil {
-				return domain.Profile{}, fmt.Errorf("persist display name: %w", err)
-			}
-		}
-		s.accounts[email] = existing
-	}
-	profile := s.ensureProfileLocked(userID)
-	profile.DisplayName = name
-	profile.Target = strings.ToUpper(strings.TrimSpace(target))
-	profile.Entitlement = s.entitlementLocked(userID)
 	s.profiles[userID] = profile
 	return profile, nil
 }

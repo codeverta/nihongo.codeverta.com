@@ -62,8 +62,9 @@ func (s *Service) CreateIntent(ctx context.Context, userID, contentKey string) (
 		return Intent{}, ErrAlreadyUnlocked
 	}
 	now := s.now()
-	// Double XP has its own daily limit, checked by the caller.
-	if !strings.HasPrefix(contentKey, string(KindXPBoost)+":") {
+	// Double XP has its own daily limit, checked by the caller; streak
+	// restores are limited by the missed days themselves.
+	if !strings.HasPrefix(contentKey, string(KindXPBoost)+":") && !strings.HasPrefix(contentKey, string(KindStreakRestore)+":") {
 		usage, err := s.Repo.Usage(ctx, userID, Day(now))
 		if err != nil {
 			return Intent{}, err

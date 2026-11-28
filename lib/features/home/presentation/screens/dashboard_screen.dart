@@ -21,6 +21,7 @@ import 'package:nihongo_master/features/learn/activity/learning_history.dart';
 import 'package:nihongo_master/features/news/data/news_repository.dart';
 import 'package:nihongo_master/features/news/presentation/news_screens.dart';
 import 'package:nihongo_master/features/profile/presentation/widgets/profile_avatar.dart';
+import 'package:nihongo_master/features/streak/presentation/streak_widgets.dart';
 import 'package:nihongo_master/shared/presentation/widgets/auth_gate.dart';
 import 'package:nihongo_master/shared/presentation/widgets/motion.dart';
 
@@ -208,13 +209,17 @@ class _DashboardContent extends StatelessWidget {
                   ),
                 ),
                 const HomeLastWeekCard(),
+                const StreakRestorePrompt(),
               ] else if (!data.isAuthenticated) ...[
                 SizedBox(height: banners.isNotEmpty ? 8 : 16),
+                const StaggeredEntrance(index: 2, child: HomeStreakGuestCard()),
+                const SizedBox(height: 8),
                 const StaggeredEntrance(
                   index: 2,
                   child: HomeLeaderboardGuestRow(),
                 ),
               ],
+              const HomeChampionCard(),
               const HomeNotificationCard(),
               if (offline) ...[
                 const SizedBox(height: 12),
@@ -458,13 +463,15 @@ class _ProgressSummary extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            Text(
-              profile.streakDays > 0
-                  ? 'Pertahankan streak dengan menyelesaikan kuis hari ini.'
-                        .localized(context)
-                  : 'Selesaikan 1 kuis atau ujian hari ini untuk memulai streak.'
-                        .localized(context),
-              style: theme.textTheme.bodySmall,
+            HomeStreakWeek(
+              placeholder: Text(
+                profile.streakDays > 0
+                    ? 'Pertahankan streak dengan menyelesaikan kuis hari ini.'
+                          .localized(context)
+                    : 'Selesaikan 1 kuis atau ujian hari ini untuk memulai streak.'
+                          .localized(context),
+                style: theme.textTheme.bodySmall,
+              ),
             ),
             const Divider(height: 18),
             const HomeLeaderboardRankRow(),

@@ -193,6 +193,111 @@ class MyLeaderboard {
   };
 }
 
+/// One of the top three of a closed week. [anonymous] is true when the
+/// person is now hidden, excluded or deleted: show "Pengguna anonim".
+class HistoryPodiumEntry {
+  const HistoryPodiumEntry({
+    required this.rank,
+    required this.displayName,
+    required this.tag,
+    required this.xp,
+    this.photoUrl,
+    this.anonymous = false,
+  });
+
+  factory HistoryPodiumEntry.fromJson(Map<String, dynamic> json) =>
+      HistoryPodiumEntry(
+        rank: json['rank'] as int? ?? 0,
+        displayName: json['displayName'] as String? ?? '',
+        tag: json['tag'] as String? ?? '',
+        xp: json['xp'] as int? ?? 0,
+        photoUrl: json['photoUrl'] as String?,
+        anonymous: json['anonymous'] as bool? ?? false,
+      );
+
+  final int rank;
+  final String displayName;
+  final String tag;
+  final int xp;
+  final String? photoUrl;
+  final bool anonymous;
+
+  Map<String, dynamic> toJson() => {
+    'rank': rank,
+    'displayName': displayName,
+    'tag': tag,
+    'xp': xp,
+    if (photoUrl != null) 'photoUrl': photoUrl,
+    'anonymous': anonymous,
+  };
+}
+
+/// A closed leaderboard week: its podium and the viewer's own final rank.
+class LeaderboardHistoryWeek {
+  const LeaderboardHistoryWeek({
+    required this.weekStart,
+    required this.weekEndsAt,
+    required this.podium,
+    this.me,
+  });
+
+  factory LeaderboardHistoryWeek.fromJson(Map<String, dynamic> json) =>
+      LeaderboardHistoryWeek(
+        weekStart:
+            DateTime.tryParse(json['weekStart'] as String? ?? '')?.toUtc() ??
+            DateTime.utc(1970),
+        weekEndsAt:
+            DateTime.tryParse(json['weekEndsAt'] as String? ?? '')?.toUtc() ??
+            DateTime.utc(1970),
+        podium: (json['podium'] as List<dynamic>? ?? const [])
+            .map((e) => HistoryPodiumEntry.fromJson(e as Map<String, dynamic>))
+            .toList(growable: false),
+        me: json['me'] is Map<String, dynamic>
+            ? WeeklyResult.fromJson(json['me'] as Map<String, dynamic>)
+            : null,
+      );
+
+  final DateTime weekStart;
+  final DateTime weekEndsAt;
+  final List<HistoryPodiumEntry> podium;
+  final WeeklyResult? me;
+
+  Map<String, dynamic> toJson() => {
+    'weekStart': weekStart.toIso8601String(),
+    'weekEndsAt': weekEndsAt.toIso8601String(),
+    'podium': podium.map((e) => e.toJson()).toList(),
+    if (me != null) 'me': me!.toJson(),
+  };
+}
+
+/// The last 12 closed weeks, newest first.
+class LeaderboardHistory {
+  const LeaderboardHistory(this.weeks);
+
+  factory LeaderboardHistory.fromJson(Map<String, dynamic> json) =>
+      LeaderboardHistory(
+        (json['weeks'] as List<dynamic>? ?? const [])
+            .map(
+              (e) => LeaderboardHistoryWeek.fromJson(e as Map<String, dynamic>),
+            )
+            .toList(growable: false),
+      );
+
+  final List<LeaderboardHistoryWeek> weeks;
+
+  Map<String, dynamic> toJson() => {
+    'weeks': weeks.map((e) => e.toJson()).toList(),
+  };
+}
+
+/// Whether [now] is Monday–Wednesday right after a leaderboard week closed
+/// (weeks close Monday 00:00 WIB = Sunday 17:00 UTC). The home "Juara minggu
+/// lalu" card only shows, and only fetches, inside this window.
+bool inChampionWindow(DateTime now) {
+  final wib = now.toUtc().add(const Duration(hours: 7));
+  return wib.weekday >= DateTime.monday && wib.weekday <= DateTime.wednesday;
+}
+
 /// A response plus when it was fetched. [fromCache] is true when the network
 /// failed and the last saved copy is shown instead.
 class Cached<T> {
@@ -217,6 +322,8 @@ class LeaderboardRepository {
   static String pageCacheKey(LeaderboardPeriod period) =>
       'leaderboard_cache_${period.apiValue}';
   static String meCacheKey(String userId) => 'leaderboard_me_cache_$userId';
+  static String historyCacheKey(String? userId) =>
+      'leaderboard_history_cache_${userId ?? 'guest'}';
 
   Future<Cached<LeaderboardPage>> fetchPage(LeaderboardPeriod period) =>
       _cached(
@@ -234,6 +341,13 @@ class LeaderboardRepository {
     () => dio.get<Map<String, dynamic>>('/me/leaderboard'),
     MyLeaderboard.fromJson,
     (me) => me.toJson(),
+  );
+
+  Future<Cached<LeaderboardHistory>> fetchHistory(String? userId) => _cached(
+    historyCacheKey(userId),
+    () => dio.get<Map<String, dynamic>>('/leaderboard/history'),
+    LeaderboardHistory.fromJson,
+    (history) => history.toJson(),
   );
 
   Future<void> setHidden({required bool hidden}) async {
@@ -298,6 +412,36 @@ final myLeaderboardProvider =
       );
       if (userId == null) return null;
       return ref.watch(leaderboardRepositoryProvider).fetchMine(userId);
+    });
+
+/// Podiums of the last 12 closed weeks, with the viewer's own rank in each.
+final leaderboardHistoryProvider =
+    FutureProvider.autoDispose<Cached<LeaderboardHistory>>((ref) {
+      final userId = ref.watch(
+        authControllerProvider.select((s) => s.user?.id),
+      );
+      return ref.watch(leaderboardRepositoryProvider).fetchHistory(userId);
+    });
+
+/// Current time for leaderboard cards; tests override it.
+final leaderboardClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
+/// Winner of the week that just closed, for the home card on Monday to
+/// Wednesday (WIB). Null outside that window, so home makes no request then.
+final lastWeekChampionProvider =
+    FutureProvider.autoDispose<LeaderboardHistoryWeek?>((ref) async {
+      final now = ref.watch(leaderboardClockProvider)();
+      if (!inChampionWindow(now)) return null;
+      final history = await ref.watch(leaderboardHistoryProvider.future);
+      if (history.data.weeks.isEmpty) return null;
+      final latest = history.data.weeks.first;
+      final sinceClose = now.toUtc().difference(latest.weekEndsAt);
+      if (sinceClose.isNegative || sinceClose > const Duration(days: 3)) {
+        return null;
+      }
+      return latest.podium.isEmpty ? null : latest;
     });
 
 const _dismissedLastWeekKey = 'leaderboard_last_week_dismissed';

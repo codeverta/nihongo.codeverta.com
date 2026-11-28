@@ -153,6 +153,8 @@ func (s *Server) registerUnlocks(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/admin/unlock-stats", s.unlockStats)
 	mux.HandleFunc("POST /v1/me/practice-lessons/{sectorID}/{lessonID}/complete", s.requireAuth(s.completePracticeLesson))
 	mux.HandleFunc("POST /v1/xp-boosts/{completionID}/free", s.requireAuth(s.freeXPBoost))
+	mux.HandleFunc("GET /v1/me/streak", s.requireAuth(s.streak))
+	mux.HandleFunc("POST /v1/me/streak/restore-free", s.requireAuth(s.freeStreakRestore))
 }
 
 // completePracticeLesson records a finished Kaigo or SSW curriculum lesson
@@ -450,6 +452,9 @@ func (s *Server) unlockItem(w http.ResponseWriter, r *http.Request, id string) (
 	if kind == unlock.KindXPBoost {
 		return key, !s.boostOffered(w, r, id, input.ItemID)
 	}
+	if kind == unlock.KindStreakRestore {
+		return key, !s.streakRestoreOffered(w, id, input.ItemID)
+	}
 	// An item that is free, or does not exist, has nothing to unlock.
 	if !s.unlockLocked(r, kind, input.ItemID) {
 		writeError(w, http.StatusUnprocessableEntity, "not_locked", "Item ini tidak terkunci atau tidak ditemukan.")
@@ -637,6 +642,10 @@ func (s *Server) unlockClaim(w http.ResponseWriter, r *http.Request) {
 		strings.HasPrefix(intent.ContentKey, string(unlock.KindXPBoost)+":") {
 		s.claimBoost(w, r, id, input.Nonce, intent.ContentKey)
 		return
+	} else if err == nil && ok && intent.UserID == id &&
+		strings.HasPrefix(intent.ContentKey, string(unlock.KindStreakRestore)+":") {
+		s.claimStreakRestore(w, r, id, input.Nonce, intent.ContentKey)
+		return
 	}
 	// Google's callback usually lands a moment after the ad closes, so wait
 	// briefly before asking the app to try again.
@@ -681,6 +690,11 @@ func (s *Server) unlockFallback(w http.ResponseWriter, r *http.Request) {
 	// Double XP is a bonus, not access: no ad, no bonus.
 	if strings.HasPrefix(key, string(unlock.KindXPBoost)+":") {
 		writeError(w, http.StatusForbidden, "boost_no_fallback", "2× XP hanya bisa didapat dengan menonton iklan.")
+		return
+	}
+	// A restore needs a watched ad; otherwise blocking ads would bypass it.
+	if strings.HasPrefix(key, string(unlock.KindStreakRestore)+":") {
+		writeError(w, http.StatusForbidden, "streak_no_fallback", "Iklan belum tersedia, coba lagi sebentar.")
 		return
 	}
 	granted, err := s.unlocks.svc.Fallback(r.Context(), id, key)

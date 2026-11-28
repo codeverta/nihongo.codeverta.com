@@ -72,6 +72,9 @@ type AnkiReviewResult struct {
 	// XPAwarded is what this review earned (1 until the daily Anki cap), so
 	// the session end can show "+N XP".
 	XPAwarded int `json:"xpAwarded"`
+	// StreakMilestone/StreakBonusXP: this review reached a streak milestone.
+	StreakMilestone int `json:"streakMilestone,omitempty"`
+	StreakBonusXP   int `json:"streakBonusXp,omitempty"`
 }
 
 func ankiState(state *gamificationState, id string) *AnkiDeckState {
@@ -388,18 +391,20 @@ func (s *MemoryStore) AnkiReviewFor(user, id string, input AnkiReviewInput, unlo
 		next.XP += xpAnkiCard
 		next.pruneXPDays(now)
 	}
+	milestone, bonus := applyStreakMilestones(base, next, now)
 	// Review-count achievements do not depend on the daily XP cap.
 	unlockAchievements(next, now)
-	if err = s.persistXPLocked(user, next, awards, now); err != nil {
+	persisted := awards
+	if bonus > 0 {
+		persisted = append(append([]xpAward(nil), awards...), xpAward{bonus, xpSourceStreakMilestone})
+	}
+	if err = s.persistXPLocked(user, next, persisted, now); err != nil {
 		return AnkiReviewResult{}, err
 	}
 	s.recordXPLocked(user, next.XP, totalXP(awards), now)
 	s.gamification[user] = next
-	if len(awards) > 0 {
-		profile := s.profiles[user]
-		profile.XP = next.XP
-		profile.Level = 1 + next.XP/500
-		s.profiles[user] = profile
+	if len(persisted) > 0 {
+		s.afterStreakChangeLocked(user, next, bonus, now)
 	}
-	return AnkiReviewResult{Saved: true, Due: scheduled.Due, Version: scheduled.Version, XPAwarded: totalXP(awards)}, nil
+	return AnkiReviewResult{Saved: true, Due: scheduled.Due, Version: scheduled.Version, XPAwarded: totalXP(awards), StreakMilestone: milestone, StreakBonusXP: bonus}, nil
 }

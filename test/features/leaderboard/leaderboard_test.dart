@@ -77,6 +77,8 @@ Future<void> _pump(
   Size size = const Size(390, 844),
   double textScale = 1,
   Map<String, Object> prefs = const {},
+  Cached<LeaderboardHistory>? history,
+  DateTime? now,
 }) async {
   tester.view
     ..physicalSize = size
@@ -96,6 +98,11 @@ Future<void> _pump(
         myLeaderboardProvider.overrideWith(
           (ref) async => auth.user == null ? null : me,
         ),
+        leaderboardHistoryProvider.overrideWith(
+          (ref) async =>
+              history ?? Cached(const LeaderboardHistory([]), DateTime.now()),
+        ),
+        if (now != null) leaderboardClockProvider.overrideWithValue(() => now),
       ],
       child: MaterialApp(
         theme: AppTheme.lightTheme,
@@ -114,6 +121,29 @@ Future<void> _pump(
   );
   await tester.pumpAndSettle();
 }
+
+/// Week of Mon 16 Nov 2026 (WIB), closed Mon 23 Nov 00:00 WIB.
+final _closedWeek = LeaderboardHistoryWeek(
+  weekStart: DateTime.utc(2026, 11, 15, 17),
+  weekEndsAt: DateTime.utc(2026, 11, 22, 17),
+  podium: const [
+    HistoryPodiumEntry(
+      rank: 1,
+      displayName: 'Juara Satu',
+      tag: '1001',
+      xp: 420,
+    ),
+    HistoryPodiumEntry(
+      rank: 2,
+      displayName: '',
+      tag: '',
+      xp: 300,
+      anonymous: true,
+    ),
+    HistoryPodiumEntry(rank: 3, displayName: '', tag: '1003', xp: 250),
+  ],
+  me: const WeeklyResult(weekStart: '2026-11-16', rank: 47, xp: 120),
+);
 
 void main() {
   testWidgets('shows podium, top list, countdown and pins own row', (
@@ -303,6 +333,67 @@ void main() {
         prefs: {'leaderboard_last_week_dismissed': '2026-11-09'},
       );
       expect(find.byKey(const Key('home-last-week-card')), findsNothing);
+    });
+  });
+
+  group('history', () {
+    testWidgets('shows each closed week as a podium with the own rank', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const LeaderboardScreen(initialTab: 2),
+        history: Cached(LeaderboardHistory([_closedWeek]), DateTime.now()),
+      );
+      expect(find.text('16–22 Nov 2026'), findsOneWidget);
+      expect(find.text('Juara Satu'), findsOneWidget);
+      expect(find.text('Pengguna anonim'), findsOneWidget);
+      expect(find.text('Pelajar #1003'), findsOneWidget);
+      expect(find.text('Kamu: #47 · 120 XP'), findsOneWidget);
+    });
+
+    testWidgets('guests see podiums without an own-rank line', (tester) async {
+      await _pump(
+        tester,
+        const LeaderboardScreen(initialTab: 2),
+        auth: const AuthenticationState.guest(),
+        history: Cached(LeaderboardHistory([_closedWeek]), DateTime.now()),
+      );
+      expect(find.text('Juara Satu'), findsOneWidget);
+      expect(find.byKey(const Key('leaderboard-history-me')), findsNothing);
+    });
+
+    testWidgets('no closed week yet shows an empty state', (tester) async {
+      await _pump(tester, const LeaderboardScreen(initialTab: 2));
+      expect(
+        find.byKey(const Key('leaderboard-history-empty')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('home champion card shows Monday to Wednesday only', (
+      tester,
+    ) async {
+      final history = Cached(LeaderboardHistory([_closedWeek]), DateTime.now());
+      // Tuesday 24 Nov, 10:00 WIB.
+      await _pump(
+        tester,
+        const Scaffold(body: HomeChampionCard()),
+        history: history,
+        now: DateTime.utc(2026, 11, 24, 3),
+      );
+      expect(
+        find.text('Juara minggu lalu: Juara Satu · 420 XP'),
+        findsOneWidget,
+      );
+      // Thursday 26 Nov, 10:00 WIB.
+      await _pump(
+        tester,
+        const Scaffold(body: HomeChampionCard(key: Key('thursday'))),
+        history: history,
+        now: DateTime.utc(2026, 11, 26, 3),
+      );
+      expect(find.byKey(const Key('home-champion-card')), findsNothing);
     });
   });
 
