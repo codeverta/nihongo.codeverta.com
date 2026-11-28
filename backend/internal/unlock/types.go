@@ -39,6 +39,15 @@ const (
 	// the day ("2006-01-02"). Like KindXPBoost it is only verified by SSV and
 	// then consumed, never an unlock, and has no fallback and no daily cap.
 	KindStreakRestore Kind = "streak-restore"
+	// KindExamExplain opens the next batch of AI explanations on one finished
+	// exam attempt. Its ID is "<attemptID>-b<batch>", batch counting from 1.
+	KindExamExplain Kind = "exam-explain"
+	// KindAIStyle opens a locked Sensei style for one WIB day. Its ID is
+	// "<style>-<YYYYMMDD>".
+	KindAIStyle Kind = "ai-style"
+	// KindAIRoleplay opens one more SSW roleplay session on one WIB day.
+	// Its ID is "<YYYYMMDD>-<n>", n counting from 1.
+	KindAIRoleplay Kind = "ai-roleplay"
 )
 
 // clientKinds are the kinds an app may ask to unlock.
@@ -46,6 +55,7 @@ var clientKinds = map[Kind]bool{
 	KindGrammar: true, KindKanji: true, KindReading: true, KindVocab: true,
 	KindAnki: true, KindSimulation: true, KindNews: true, KindJob: true,
 	KindXPBoost: true, KindStreakRestore: true,
+	KindExamExplain: true, KindAIStyle: true, KindAIRoleplay: true,
 }
 
 var kinds = func() map[Kind]bool {

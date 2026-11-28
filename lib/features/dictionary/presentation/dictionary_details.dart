@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
+import 'package:nihongo_master/features/ai_chat/data/ai_chat_repository.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_sheet.dart';
 import 'package:nihongo_master/features/dictionary/data/dictionary_repository.dart';
 import 'package:nihongo_master/features/dictionary/domain/dictionary_models.dart';
 import 'package:nihongo_master/features/dictionary/presentation/dictionary_controller.dart';
@@ -105,6 +107,16 @@ class _WordDetails extends StatelessWidget {
               style: Theme.of(context).textTheme.titleLarge,
             ),
           ),
+          if (entry.idFallback.isNotEmpty)
+            IconButton(
+              key: const ValueKey('dictionary-ask-sensei'),
+              tooltip: 'Tanya Sensei'.localized(context),
+              icon: const Icon(Icons.auto_awesome_outlined),
+              onPressed: () => showAiChatSheet(context, (
+                type: AiLessonType.dictionary,
+                lessonId: entry.idFallback,
+              ), autoChip: AiChip.word),
+            ),
           DictionaryBookmark(entry: entry),
           IconButton(
             tooltip: 'Tutup detail'.localized(context),

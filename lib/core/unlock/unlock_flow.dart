@@ -63,11 +63,13 @@ class UnlockFlow {
       case RewardedAdOutcome.unavailable:
         return const UnlockAttempt(UnlockOutcome.adUnavailable);
       case RewardedAdOutcome.watched:
-        // Double XP and streak restores have no fallback, so a test ad
-        // in a debug build cannot earn it; the claim then stays pending.
+        // Double XP, streak restores and Sensei styles have no fallback,
+        // so a test ad in a debug build cannot earn them; the claim then
+        // stays pending.
         if (useFallbackAfterTestAds &&
             target.kind != 'xp-boost' &&
-            target.kind != 'streak-restore') {
+            target.kind != 'streak-restore' &&
+            target.kind != 'ai-style') {
           await repository.fallback(target);
           return const UnlockAttempt(UnlockOutcome.unlocked);
         }

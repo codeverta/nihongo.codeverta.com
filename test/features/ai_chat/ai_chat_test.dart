@@ -8,12 +8,18 @@ import 'package:nihongo_master/core/ads/ads_config.dart';
 import 'package:nihongo_master/core/ads/rewarded_ads.dart';
 import 'package:nihongo_master/core/analytics/analytics_service.dart';
 import 'package:nihongo_master/core/offline/network_status.dart';
+import 'package:nihongo_master/core/storage/shared_preferences_provider.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_card_notes.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_controller.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_style_provider.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/roleplay_screens.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/sensei_daily_card.dart';
 import 'package:nihongo_master/features/ai_chat/data/ai_chat_repository.dart';
 import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_sheet.dart';
 import 'package:nihongo_master/features/ai_chat/presentation/ai_markdown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-typedef _Sent = ({AiChip? chip, String message});
+typedef _Sent = ({AiChip? chip, String message, AiStyle style});
 
 class _FakeRepository extends AiChatRepository {
   _FakeRepository() : super(Dio());
@@ -31,16 +37,65 @@ class _FakeRepository extends AiChatRepository {
     required String lessonId,
     AiChip? chip,
     String message = '',
+    AiStyle style = AiStyle.formal,
   }) {
-    sent.add((chip: chip, message: message));
+    sent.add((chip: chip, message: message, style: style));
     final next = responses.isEmpty ? 'Jawaban.' : responses.removeAt(0);
     if (next is AiChatException) return Stream.error(next);
+    if (next is AiQuiz) {
+      return Stream.fromIterable([
+        AiQuizEvent(next),
+        const AiDone(cached: false, truncated: false),
+      ]);
+    }
     final answer = next as String;
     return Stream.fromIterable([
       for (final word in answer.split(' ')) AiDelta('$word '),
       const AiDone(cached: false, truncated: false),
     ]);
   }
+
+  final roleplaySent = <({String message, bool feedback})>[];
+
+  @override
+  Stream<AiStreamEvent> roleplay({
+    required String scenarioId,
+    required String sessionId,
+    String message = '',
+    bool feedback = false,
+    AiStyle style = AiStyle.formal,
+  }) {
+    roleplaySent.add((message: message, feedback: feedback));
+    if (feedback) {
+      return Stream.fromIterable([
+        const AiFeedbackEvent(
+          AiRoleplayFeedback(
+            score: 80,
+            summary: 'Sopan dan jelas.',
+            corrections: [
+              (said: '遅れます', better: '遅れてしまいます', why: 'lebih sopan'),
+            ],
+            phrases: [],
+          ),
+        ),
+        const AiDone(cached: false, truncated: false),
+      ]);
+    }
+    return Stream.fromIterable([
+      const AiDelta('わかりました。'),
+      const AiDone(cached: false, truncated: false),
+    ]);
+  }
+
+  @override
+  Future<AiQuiz> daily({AiStyle style = AiStyle.formal}) async => const AiQuiz([
+    AiQuizQuestion(
+      question: 'Harian?',
+      options: ['a', 'b'],
+      answer: 0,
+      explanation: '',
+    ),
+  ]);
 
   @override
   Future<void> grantAdCredit({required bool watched}) async {
@@ -84,14 +139,18 @@ Future<void> _pump(
   AdPlacementConfig? placement,
   AdPlacementConfig? lifetimePlacement,
   bool offline = false,
+  AiChatKey chatKey = _key,
+  AiChip? autoChip,
+  String autoText = '',
+  Map<String, Object> preferences = const {},
 }) async {
   // Wide enough that every quick-action chip is laid out.
   tester.view
     ..physicalSize = const Size(1600, 2400)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues({});
-  final preferences = await SharedPreferences.getInstance();
+  SharedPreferences.setMockInitialValues(preferences);
+  final storage = await SharedPreferences.getInstance();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -104,12 +163,17 @@ Future<void> _pump(
           (ref) async => lifetimePlacement,
         ),
         offlineProvider.overrideWithValue(offline),
-        analyticsServiceProvider.overrideWithValue(
-          AnalyticsService(preferences),
-        ),
+        sharedPreferencesProvider.overrideWithValue(storage),
+        analyticsServiceProvider.overrideWithValue(AnalyticsService(storage)),
       ],
-      child: const MaterialApp(
-        home: Scaffold(body: AiChatSheet(chatKey: _key)),
+      child: MaterialApp(
+        home: Scaffold(
+          body: AiChatSheet(
+            chatKey: chatKey,
+            autoChip: autoChip,
+            autoText: autoText,
+          ),
+        ),
       ),
     ),
   );
@@ -151,8 +215,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ai-send')));
     await tester.pumpAndSettle();
     expect(repository.sent, [
-      (chip: null, message: 'Apa itu は?'),
-      (chip: AiChip.correct, message: '私は学生です'),
+      (chip: null, message: 'Apa itu は?', style: AiStyle.formal),
+      (chip: AiChip.correct, message: '私は学生です', style: AiStyle.formal),
     ]);
   });
 
@@ -468,6 +532,17 @@ void main() {
       'examples',
       'quiz',
       'correct',
+      'why',
+      'phrase',
+      'word',
+      'mnemonic',
+    ]);
+    expect(AiStyle.values.map((s) => s.wire), [
+      'formal',
+      'casual',
+      'cheer',
+      'roast',
+      'sensei_jp',
     ]);
     expect(AiChip.correct.needsText, isTrue);
     expect(AiChip.summary.needsText, isFalse);
@@ -489,5 +564,246 @@ void main() {
     const a = (type: AiLessonType.kanji, lessonId: 'k1');
     const b = (type: AiLessonType.kanji, lessonId: 'k1');
     expect(a == b, isTrue);
+  });
+
+  testWidgets('the chosen Sensei style is sent with every message', (
+    tester,
+  ) async {
+    final repository = _FakeRepository();
+    await _pump(
+      tester,
+      repository: repository,
+      preferences: {aiStylePreferenceKey: 'casual'},
+    );
+    await tester.tap(find.byKey(const ValueKey('ai-chip-summary')));
+    await tester.pumpAndSettle();
+    expect(repository.sent.single.style, AiStyle.casual);
+    expect(find.byKey(const ValueKey('ai-style-button')), findsOneWidget);
+  });
+
+  testWidgets('an exam explanation asks by itself once and offers only why', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()..responses.add('Pilihanmu keliru.');
+    const exam = (type: AiLessonType.exam, lessonId: 'diagnostic-1.q1');
+    await _pump(
+      tester,
+      repository: repository,
+      chatKey: exam,
+      autoChip: AiChip.why,
+    );
+    expect(repository.sent.single.chip, AiChip.why);
+    expect(find.textContaining('Pilihanmu keliru.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-chip-why')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-chip-summary')), findsNothing);
+  });
+
+  testWidgets('reopening an explained exam question does not ask again', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()
+      ..stored = const [
+        AiChatMessage(role: AiRole.user, content: '', chip: AiChip.why),
+        AiChatMessage(role: AiRole.assistant, content: 'Sudah dijelaskan.'),
+      ];
+    await _pump(
+      tester,
+      repository: repository,
+      chatKey: (type: AiLessonType.exam, lessonId: 'diagnostic-1.q1'),
+      autoChip: AiChip.why,
+    );
+    expect(repository.sent, isEmpty);
+    expect(find.textContaining('Sudah dijelaskan.'), findsOneWidget);
+  });
+
+  testWidgets('used-up exam explanations without an ad offer Lifetime', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()
+      ..responses.add(
+        const AiChatException(
+          AiChatException.explainLocked,
+          'Pembahasan AI gratis untuk ujian ini sudah dipakai.',
+        ),
+      );
+    await _pump(
+      tester,
+      repository: repository,
+      chatKey: (type: AiLessonType.exam, lessonId: 'diagnostic-1.q5'),
+      autoChip: AiChip.why,
+    );
+    expect(
+      find.text('Pembahasan AI gratis untuk ujian ini sudah dipakai.'),
+      findsOneWidget,
+    );
+    expect(find.text('Lihat Lifetime'), findsOneWidget);
+  });
+
+  testWidgets('the general Sensei chat only offers sentence correction', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      repository: _FakeRepository(),
+      chatKey: (type: AiLessonType.general, lessonId: aiGeneralConversationId),
+    );
+    expect(find.byKey(const ValueKey('ai-chip-correct')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-chip-quiz')), findsNothing);
+  });
+
+  testWidgets('an interactive quiz is answered by tapping and scored', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()
+      ..responses.add(
+        const AiQuiz([
+          AiQuizQuestion(
+            question: 'Partikel tujuan?',
+            options: ['は', 'に', 'を', 'が'],
+            answer: 1,
+            explanation: 'に menandai tujuan.',
+          ),
+          AiQuizQuestion(
+            question: 'Partikel objek?',
+            options: ['を', 'で', 'へ', 'と'],
+            answer: 0,
+            explanation: 'を menandai objek.',
+          ),
+        ]),
+      );
+    await _pump(tester, repository: repository);
+    await tester.tap(find.byKey(const ValueKey('ai-chip-quiz')));
+    await tester.pumpAndSettle();
+    expect(find.text('1. Partikel tujuan?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai-quiz-0-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('に menandai tujuan.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai-quiz-1-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Skor: 1/2'), findsOneWidget);
+  });
+
+  test('a stored interactive quiz is parsed, old Markdown quizzes stay text', () {
+    final stored = AiChatMessage.fromJson({
+      'role': 'assistant',
+      'chip': 'quiz',
+      'content':
+          '{"questions":[{"question":"Q","options":["a","b"],"answer":1,"explanation":"e"}]}',
+    });
+    expect(stored.quiz?.questions.single.answer, 1);
+    final old = AiChatMessage.fromJson({
+      'role': 'assistant',
+      'chip': 'quiz',
+      'content': '1. Soal, Kunci jawaban',
+    });
+    expect(old.quiz, isNull);
+  });
+
+  testWidgets('a phrase selected in an article is sent every time', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()
+      ..stored = const [
+        AiChatMessage(role: AiRole.assistant, content: 'Penjelasan lama.'),
+      ];
+    await _pump(
+      tester,
+      repository: repository,
+      chatKey: (type: AiLessonType.news, lessonId: 'article-1'),
+      autoChip: AiChip.phrase,
+      autoText: '東京で雨',
+    );
+    expect(repository.sent.single.chip, AiChip.phrase);
+    expect(repository.sent.single.message, '東京で雨');
+  });
+
+  testWidgets('a flashcard answer can be saved as the card note', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()..responses.add('Taberu = tabrak.');
+    await _pump(
+      tester,
+      repository: repository,
+      chatKey: (type: AiLessonType.anki, lessonId: 'jlpt-n5.3'),
+      autoChip: AiChip.mnemonic,
+    );
+    await tester.tap(find.byKey(const ValueKey('ai-save-note')));
+    await tester.pumpAndSettle();
+    final storage = await SharedPreferences.getInstance();
+    expect(
+      storage.getString(aiCardNotesPreferenceKey),
+      contains('Taberu = tabrak.'),
+    );
+  });
+
+  testWidgets('a roleplay line gets an in-character reply, then a score', (
+    tester,
+  ) async {
+    final repository = _FakeRepository();
+    SharedPreferences.setMockInitialValues({});
+    final storage = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          aiChatRepositoryProvider.overrideWithValue(repository),
+          sharedPreferencesProvider.overrideWithValue(storage),
+        ],
+        child: const MaterialApp(
+          home: RoleplayChatScreen(
+            scenario: AiRoleplayScenario(
+              id: 'late-report',
+              sector: '',
+              title: 'Melapor akan terlambat',
+              situation: 'Kereta terlambat.',
+              role: 'Atasan',
+              goal: 'Minta maaf.',
+              opening: 'もしもし。',
+              openingMeaning: 'Halo.',
+            ),
+            sessionId: '20261128abcdef',
+            maxTurns: 8,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('roleplay-input')),
+      'すみません、遅れます。',
+    );
+    await tester.tap(find.byKey(const ValueKey('roleplay-send')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('わかりました。'), findsOneWidget);
+    expect(find.text('Balasan tersisa: 7'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('roleplay-finish')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('roleplay-feedback')), findsOneWidget);
+    expect(find.text('80'), findsOneWidget);
+    expect(repository.roleplaySent.last.feedback, isTrue);
+  });
+
+  testWidgets('the daily Sensei card opens the quiz of the day', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          aiChatRepositoryProvider.overrideWithValue(_FakeRepository()),
+          sharedPreferencesProvider.overrideWithValue(storage),
+        ],
+        child: const MaterialApp(home: Scaffold(body: SenseiDailyCard())),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('sensei-daily-card')));
+    await tester.pumpAndSettle();
+    expect(find.text('1. Harian?'), findsOneWidget);
+  });
+
+  test('roleplay session ids carry the WIB day', () {
+    final id = newRoleplaySessionId(DateTime.utc(2026, 11, 28, 18));
+    expect(id, startsWith('20261129'));
+    expect(id, matches(RegExp(r'^\d{8}[a-z0-9]{6}$')));
   });
 }

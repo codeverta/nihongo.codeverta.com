@@ -2,6 +2,7 @@ package aichat
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -172,4 +173,75 @@ func (m *MemoryRepository) ClearAnswers(_ context.Context) (int64, error) {
 	n := int64(len(m.answers))
 	m.answers = map[string]string{}
 	return n, nil
+}
+
+func (m *MemoryRepository) RecordAdWatched(_ context.Context, userID, day string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.counters(userID, day).AdsWatched++
+	return nil
+}
+
+func (m *MemoryRepository) Conversations(_ context.Context, userID string, limit int) ([]ConversationSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := map[string]bool{}
+	var out []ConversationSummary
+	for i := len(m.messages) - 1; i >= 0 && len(out) < limit; i-- {
+		msg := m.messages[i]
+		if msg.hidden || msg.UserID != userID || seen[msg.LessonKey] {
+			continue
+		}
+		seen[msg.LessonKey] = true
+		out = append(out, ConversationSummary{LessonKey: msg.LessonKey, Preview: trimRunes(msg.Content, 140), Role: msg.Role, UpdatedAt: msg.CreatedAt})
+	}
+	return out, nil
+}
+
+func (m *MemoryRepository) AnsweredKeys(_ context.Context, userID, prefix string, chip Chip) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	for _, msg := range m.messages {
+		if msg.UserID == userID && msg.Role == RoleUser && msg.Chip == string(chip) && strings.HasPrefix(msg.LessonKey, prefix) && !seen[msg.LessonKey] {
+			seen[msg.LessonKey] = true
+			out = append(out, msg.LessonKey)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryRepository) Stats(_ context.Context, since time.Time) ([]DayStat, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	byKey := map[[2]string]*DayStat{}
+	get := func(day, source string) *DayStat {
+		k := [2]string{day, source}
+		if byKey[k] == nil {
+			byKey[k] = &DayStat{Day: day, Source: source}
+		}
+		return byKey[k]
+	}
+	for _, msg := range m.messages {
+		if msg.Role != RoleAssistant || msg.CreatedAt.Before(since) {
+			continue
+		}
+		st := get(QuotaDay(msg.CreatedAt), SourceOf(msg.LessonKey))
+		st.Answers++
+		if msg.Cached {
+			st.Cached++
+		}
+		st.PromptTokens += msg.PromptTokens
+		st.CacheHitTokens += msg.CacheHitTokens
+		st.CompletionTokens += msg.CompletionTokens
+	}
+	sinceDay := QuotaDay(since)
+	for key, u := range m.usage {
+		day := key[strings.LastIndexByte(key, '|')+1:]
+		if day >= sinceDay && u.AdsWatched > 0 {
+			get(day, AdsSource).AdsWatched += u.AdsWatched
+		}
+	}
+	return sortStats(byKey), nil
 }

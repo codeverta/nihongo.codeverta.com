@@ -74,8 +74,8 @@ func TestSanitizeMessageRemovesDelimiterLookalikesAndControls(t *testing.T) {
 
 func TestBuildMessagesHasStablePrefixPerLesson(t *testing.T) {
 	lesson := Lesson{Key: "grammar:x", Type: "grammar", Title: "T", Content: "## は"}
-	a := BuildMessages(lesson, "id", nil, ChipNone, "satu")
-	b := BuildMessages(lesson, "id", []Message{{Role: RoleUser, Content: "q"}, {Role: RoleAssistant, Content: "a"}}, ChipSummary, "")
+	a := BuildMessages(lesson, PromptOptions{Locale: "id"}, nil, ChipNone, "satu")
+	b := BuildMessages(lesson, PromptOptions{Locale: "id"}, []Message{{Role: RoleUser, Content: "q"}, {Role: RoleAssistant, Content: "a"}}, ChipSummary, "")
 	if a[0] != b[0] {
 		t.Fatal("system prefix must be identical across requests for the same lesson and locale")
 	}
@@ -86,9 +86,9 @@ func TestBuildMessagesHasStablePrefixPerLesson(t *testing.T) {
 
 func TestAnswerCacheKeyChangesWithLessonContent(t *testing.T) {
 	l := Lesson{Key: "grammar:x", Content: "v1"}
-	k1 := AnswerCacheKey(l, ChipSummary, "id")
+	k1 := AnswerCacheKey(l, ChipSummary, "id", StyleFormal)
 	l.Content = "v2"
-	if k1 == AnswerCacheKey(l, ChipSummary, "id") || k1 == AnswerCacheKey(Lesson{Key: "grammar:x", Content: "v1"}, ChipSummary, "en") {
+	if k1 == AnswerCacheKey(l, ChipSummary, "id", StyleFormal) || k1 == AnswerCacheKey(Lesson{Key: "grammar:x", Content: "v1"}, ChipSummary, "en", StyleFormal) {
 		t.Fatal("cache key must depend on lesson content and locale")
 	}
 }
@@ -143,7 +143,7 @@ func TestConfigValidation(t *testing.T) {
 
 func TestPromptAsksForShortAnswersAndCapsTokens(t *testing.T) {
 	lesson := Lesson{Key: "grammar:x", Type: "grammar", Title: "T", Content: "## は"}
-	system := BuildMessages(lesson, "id", nil, ChipNone, "apa?")[0].Content
+	system := BuildMessages(lesson, PromptOptions{Locale: "id"}, nil, ChipNone, "apa?")[0].Content
 	for _, want := range []string{"BE BRIEF", "80 words", "no closing"} {
 		if !strings.Contains(system, want) {
 			t.Fatalf("system prompt lacks %q", want)
@@ -160,7 +160,7 @@ func TestPromptAsksForShortAnswersAndCapsTokens(t *testing.T) {
 func TestHistoryIsSentInCompactForm(t *testing.T) {
 	lesson := Lesson{Key: "grammar:x", Type: "grammar", Title: "T", Content: "## は"}
 	long := strings.Repeat("あ", 2000)
-	msgs := BuildMessages(lesson, "id", []Message{
+	msgs := BuildMessages(lesson, PromptOptions{Locale: "id"}, []Message{
 		{Role: RoleUser, Chip: string(ChipSummary)},
 		{Role: RoleAssistant, Content: long},
 	}, ChipNone, "lagi")

@@ -82,11 +82,17 @@ func (s *Server) registerAIChat(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /v1/ai/chat", s.requireAuth(s.aiChat))
 	mux.HandleFunc("POST /v1/ai/ad-credits", s.requireAuth(s.aiAdCredit))
+	mux.HandleFunc("GET /v1/ai/quota", s.requireAuth(s.aiQuota))
+	mux.HandleFunc("GET /v1/ai/daily", s.requireAuth(s.aiDaily))
+	mux.HandleFunc("GET /v1/ai/roleplay/scenarios", s.requireAuth(s.aiRoleplayScenarios))
+	mux.HandleFunc("POST /v1/ai/roleplay/chat", s.requireAuth(s.aiRoleplayChat))
+	mux.HandleFunc("GET /v1/ai/conversations", s.requireAuth(s.aiConversations))
 	mux.HandleFunc("GET /v1/ai/conversations/{lessonType}/{lessonID}", s.requireAuth(s.aiConversation))
 	mux.HandleFunc("DELETE /v1/ai/conversations/{lessonType}/{lessonID}", s.requireAuth(s.aiDeleteConversation))
 	mux.HandleFunc("GET /v1/admin/ai-config", s.aiAdminGetConfig)
 	mux.HandleFunc("PUT /v1/admin/ai-config", s.aiAdminPutConfig)
 	mux.HandleFunc("POST /v1/admin/ai-cache/clear", s.aiAdminClearCache)
+	mux.HandleFunc("GET /v1/admin/ai-stats", s.aiAdminStats)
 	// The admin UI lives in the dashboard; /admin/ai redirects to it.
 }
 
@@ -95,6 +101,24 @@ type aiChatRequest struct {
 	LessonID   string `json:"lessonId"`
 	Chip       string `json:"chip"`
 	Message    string `json:"message"`
+	// Style is the Sensei personality; empty means formal.
+	Style string `json:"style"`
+	// Format "interactive" asks the quiz chip for a structured quiz the app
+	// renders as tappable questions. Older apps omit it and get Markdown.
+	Format string `json:"format"`
+}
+
+// aiGeneration is one answer to generate.
+type aiGeneration struct {
+	Lesson      aichat.Lesson
+	Style       aichat.Style
+	Locale      string
+	Chip        aichat.Chip
+	Message     string
+	UserMessage aichat.Message
+	CacheKey    string
+	Profile     *aichat.LearnerProfile
+	Interactive bool // a JSON quiz instead of streamed Markdown
 }
 
 func aiLocale(r *http.Request) string {
@@ -151,7 +175,7 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chip, ok := aichat.ParseChip(input.Chip)
-	if !ok {
+	if !ok || !aiChipAllowed(input.LessonType, chip) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_chip", "aksi cepat tidak dikenal")
 		return
 	}
@@ -169,7 +193,12 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 		// their answers shareable through the cache.
 		message = ""
 	}
-	if !s.aiLessonAccess(w, r, input.LessonType, input.LessonID) {
+	style, ok := aichat.ParseStyle(input.Style)
+	if !ok {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_style", "gaya Sensei tidak dikenal")
+		return
+	}
+	if !s.aiTargetAccess(w, r, input.LessonType, input.LessonID) {
 		return
 	}
 	id := userID(r)
@@ -179,7 +208,7 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	locale := aiLocale(r)
-	lesson, err := s.aiLessonContext(id, input.LessonType, input.LessonID, locale)
+	lesson, err := s.aiConversationContext(r.Context(), id, input.LessonType, input.LessonID, locale)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "not_found", "pelajaran tidak ditemukan")
@@ -189,7 +218,68 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if chip == aichat.ChipPhrase {
+		// Only phrases from the context's own text take the free path.
+		if utf8.RuneCountInString(message) > maxPhraseRunes || !aiPhraseInContent(message, lesson.Content) {
+			writeError(w, http.StatusUnprocessableEntity, "phrase_not_found", "Pilih satu atau dua kalimat dari teks ini.")
+			return
+		}
+		scope := lesson.CacheScope
+		if scope == "" {
+			scope = lesson.Key
+		}
+		lesson.CacheScope = scope + "|phrase|" + message
+	}
 	premium := s.aiIsPremium(r, id)
+	if !s.aiStyleAllowed(r, id, style, premium) {
+		s.writeAILocked(w, "ai_style_locked", "Gaya ini khusus Lifetime. Tonton iklan singkat untuk memakainya hari ini.", unlock.KindAIStyle, aiStyleDayID(style, now))
+		return
+	}
+	if chip == aichat.ChipWhy {
+		allowed, offerID, err := s.aiExamExplainGate(r, id, lesson.Key, premium)
+		if err != nil {
+			log.Printf("ai exam explain gate: %v", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "unexpected server error")
+			return
+		}
+		if !allowed {
+			s.writeAILocked(w, "ai_explain_locked", "Pembahasan AI gratis untuk ujian ini sudah dipakai. Tonton iklan singkat untuk membuka pembahasan berikutnya.", unlock.KindExamExplain, offerID)
+			return
+		}
+	}
+	userMessage := aichat.Message{UserID: id, LessonKey: lesson.Key, Role: aichat.RoleUser, Chip: string(chip), Content: message, Locale: locale}
+
+	// Shared answers are generated once for everyone; serving one costs
+	// nothing, so it never touches the account's quota.
+	cacheKey := ""
+	if chip.Cacheable(message) {
+		cacheKey = aichat.AnswerCacheKey(lesson, chip, locale, style)
+		if answer, hit, err := s.ai.repo.CachedAnswer(r.Context(), cacheKey); err == nil && hit {
+			stream, err := newSSEStream(w)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "internal_error", "streaming tidak didukung")
+				return
+			}
+			assistant := aichat.Message{UserID: id, LessonKey: lesson.Key, Role: aichat.RoleAssistant, Chip: string(chip), Content: answer, Locale: locale, Cached: true}
+			if err := s.ai.repo.AppendMessages(r.Context(), userMessage, assistant); err != nil {
+				log.Printf("ai chat store cached exchange: %v", err)
+			}
+			_ = stream.send("delta", map[string]string{"text": answer})
+			_ = stream.send("done", map[string]any{"cached": true})
+			return
+		} else if err != nil {
+			log.Printf("ai chat cache lookup: %v", err)
+		}
+	}
+
+	// Explanations of the app's own material are shared answers: exam
+	// explanations are paid for by their per-attempt allowance and ads
+	// (aiExamExplainGate); phrases, entries and cards are free.
+	if chip.ContentBound() {
+		s.aiGenerate(w, r, aiGeneration{Lesson: lesson, Style: style, Locale: locale, Chip: chip, Message: message, UserMessage: userMessage, CacheKey: cacheKey})
+		return
+	}
+
 	adsAvailable := false
 	if s.ads != nil {
 		s.ads.mu.RLock()
@@ -222,66 +312,85 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// From here the reservation must be released unless an answer completes.
-	committed := false
-	defer func() {
-		if !committed {
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-			defer cancel()
-			if err := quota.Release(ctx, reservation); err != nil {
-				log.Printf("ai chat release: %v", err)
-			}
+	generation := aiGeneration{
+		Lesson: lesson, Style: style, Locale: locale, Chip: chip, Message: message, UserMessage: userMessage,
+		CacheKey: cacheKey, Profile: s.aiLearnerProfile(id),
+		Interactive: chip == aichat.ChipQuiz && input.Format == "interactive",
+	}
+	if !s.aiGenerate(w, r, generation) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		if err := quota.Release(ctx, reservation); err != nil {
+			log.Printf("ai chat release: %v", err)
 		}
-	}()
+		return
+	}
+	s.aiUsageAlert(r, id, reservation.Day)
+}
 
+// aiGenerate streams a new answer from the model, stores the exchange and,
+// for shareable answers, the cache entry. It reports whether an answer was
+// completed; on false the caller gives back whatever paid for it.
+func (s *Server) aiGenerate(w http.ResponseWriter, r *http.Request, g aiGeneration) bool {
+	lesson, style, locale, chip, message, userMessage, cacheKey := g.Lesson, g.Style, g.Locale, g.Chip, g.Message, g.UserMessage, g.CacheKey
 	stream, err := newSSEStream(w)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "streaming tidak didukung")
-		return
+		return false
 	}
-	userMessage := aichat.Message{UserID: id, LessonKey: lesson.Key, Role: aichat.RoleUser, Chip: string(chip), Content: message, Locale: locale}
-
-	cacheKey := ""
-	if chip.Cacheable(message) {
-		cacheKey = aichat.AnswerCacheKey(lesson, chip, locale)
-		if answer, hit, err := s.ai.repo.CachedAnswer(r.Context(), cacheKey); err == nil && hit {
-			assistant := aichat.Message{UserID: id, LessonKey: lesson.Key, Role: aichat.RoleAssistant, Chip: string(chip), Content: answer, Locale: locale, Cached: true}
-			if err := s.ai.repo.AppendMessages(r.Context(), userMessage, assistant); err != nil {
-				log.Printf("ai chat store cached exchange: %v", err)
-			}
-			committed = true
-			_ = stream.send("delta", map[string]string{"text": answer})
-			_ = stream.send("done", map[string]any{"cached": true})
-			s.aiUsageAlert(r, id, reservation.Day)
-			return
-		} else if err != nil {
-			log.Printf("ai chat cache lookup: %v", err)
-		}
-	}
-
-	history, err := s.ai.repo.RecentMessages(r.Context(), id, lesson.Key, aichat.HistoryMessages)
+	history, err := s.ai.repo.RecentMessages(r.Context(), userMessage.UserID, lesson.Key, aichat.HistoryMessages)
 	if err != nil {
 		log.Printf("ai chat history: %v", err)
 		history = nil
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), aiStreamTimeout)
 	defer cancel()
-	completion, err := s.ai.completer.Stream(ctx, aichat.CompletionRequest{
-		Messages:    aichat.BuildMessages(lesson, locale, history, chip, message),
+	request := aichat.CompletionRequest{
+		Messages:    aichat.BuildMessages(lesson, aichat.PromptOptions{Locale: locale, Style: style, Profile: g.Profile, InteractiveQuiz: g.Interactive}, history, chip, message),
 		MaxTokens:   aichat.MaxTokensFor(chip),
 		Temperature: aiTemperature(chip),
-	}, func(delta string) error {
-		return stream.send("delta", map[string]string{"text": delta})
-	})
+	}
+	var (
+		completion aichat.Completion
+		retried    bool
+		quiz       aichat.Quiz
+	)
+	if g.Interactive {
+		// JSON is collected whole, validated, and asked for once more when
+		// the model returns something the app could not render.
+		request.JSON, request.MaxTokens = true, aichat.QuizMaxTokens
+		for attempt := 0; attempt < 2; attempt++ {
+			completion, retried, err = aichat.StreamWithRetry(ctx, s.ai.completer, request, func(string) error { return nil })
+			if err != nil {
+				break
+			}
+			if quiz, err = aichat.ParseQuiz(completion.Text); err == nil {
+				completion.Text = quiz.JSON()
+				break
+			}
+			log.Printf("ai chat quiz (%s): invalid json, attempt %d", lesson.Key, attempt+1)
+		}
+	} else {
+		completion, retried, err = aichat.StreamWithRetry(ctx, s.ai.completer, request, func(delta string) error {
+			return stream.send("delta", map[string]string{"text": delta})
+		})
+	}
 	if err == nil && strings.TrimSpace(completion.Text) == "" {
 		err = errors.New("empty answer")
 	}
 	if err != nil {
-		log.Printf("ai chat upstream (%s): %v", lesson.Key, err)
-		_ = stream.send("error", map[string]string{"code": "ai_upstream_error", "message": "Jawaban gagal dibuat. Kuota kamu tidak berkurang, silakan coba lagi."})
-		return
+		log.Printf("ai chat upstream (%s, retried=%v): %v", lesson.Key, retried, err)
+		code, text := "ai_upstream_error", "Jawaban gagal dibuat. Kuota kamu tidak berkurang, silakan coba lagi."
+		if errors.Is(err, context.DeadlineExceeded) {
+			code, text = "ai_timeout", "Sensei butuh waktu terlalu lama. Kuota kamu tidak berkurang, silakan coba lagi."
+		} else if upstream := (*aichat.UpstreamError)(nil); errors.As(err, &upstream) && upstream.Status == http.StatusTooManyRequests {
+			code, text = "ai_busy", "Sensei sedang sangat sibuk. Kuota kamu tidak berkurang, coba lagi sebentar lagi."
+		}
+		_ = stream.send("error", map[string]string{"code": code, "message": text})
+		return false
 	}
 	assistant := aichat.Message{
-		UserID: id, LessonKey: lesson.Key, Role: aichat.RoleAssistant, Chip: string(chip), Content: completion.Text, Locale: locale,
+		UserID: userMessage.UserID, LessonKey: lesson.Key, Role: aichat.RoleAssistant, Chip: string(chip), Content: completion.Text, Locale: locale,
 		PromptTokens: completion.Usage.PromptTokens, CacheHitTokens: completion.Usage.CacheHitTokens, CompletionTokens: completion.Usage.CompletionTokens,
 	}
 	storeCtx, storeCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
@@ -295,9 +404,21 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request) {
 			log.Printf("ai chat cache store: %v", err)
 		}
 	}
-	committed = true
-	_ = stream.send("done", map[string]any{"cached": false, "truncated": completion.FinishReason == "length"})
-	s.aiUsageAlert(r, id, reservation.Day)
+	if g.Interactive {
+		_ = stream.send("quiz", map[string]any{"quiz": quiz})
+	}
+	_ = stream.send("done", map[string]any{"cached": false, "truncated": !g.Interactive && completion.FinishReason == "length"})
+	return true
+}
+
+// writeAILocked answers 402 with the unlock the app may offer by rewarded ad.
+func (s *Server) writeAILocked(w http.ResponseWriter, code, message string, kind unlock.Kind, itemID string) {
+	payload := map[string]any{"code": code, "message": message}
+	if s.unlocks != nil && s.adsSnapshot().unlockOffered(kind) {
+		payload["unlockable"] = true
+		payload["unlock"] = map[string]string{"kind": string(kind), "itemId": itemID}
+	}
+	writeJSON(w, http.StatusPaymentRequired, map[string]any{"error": payload})
 }
 
 // aiTemperature keeps factual answers stable and quizzes varied.
@@ -355,6 +476,11 @@ func (s *Server) aiAdCredit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "unexpected server error")
 		return
 	}
+	if input.Status == "watched" {
+		if err := s.ai.repo.RecordAdWatched(r.Context(), userID(r), aichat.QuotaDay(s.ai.now())); err != nil {
+			log.Printf("ai ad watched count: %v", err)
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -369,7 +495,7 @@ type aiConversationMessage struct {
 
 func (s *Server) aiConversation(w http.ResponseWriter, r *http.Request) {
 	lessonType, lessonID := r.PathValue("lessonType"), r.PathValue("lessonID")
-	if !s.aiLessonAccess(w, r, lessonType, lessonID) {
+	if !s.aiTargetAccess(w, r, lessonType, lessonID) {
 		return
 	}
 	messages, err := s.ai.repo.RecentMessages(r.Context(), userID(r), lessonType+":"+lessonID, 50)
@@ -388,7 +514,7 @@ func (s *Server) aiConversation(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) aiDeleteConversation(w http.ResponseWriter, r *http.Request) {
 	lessonType, lessonID := r.PathValue("lessonType"), r.PathValue("lessonID")
-	if !aiLessonTypes[lessonType] || !aiLessonIDPattern.MatchString(lessonID) {
+	if !aiTargetValid(lessonType, lessonID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_lesson", "jenis atau ID pelajaran tidak valid")
 		return
 	}

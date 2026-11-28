@@ -169,7 +169,7 @@ func (c AdsConfig) unlockOffered(kind unlock.Kind) bool {
 		return c.UnlockKinds.News
 	case kind == unlock.KindJob:
 		return c.UnlockKinds.Jobs
-	case kind == unlock.KindStreakRestore:
+	case kind == unlock.KindStreakRestore, kind == unlock.KindExamExplain, kind == unlock.KindAIStyle, kind == unlock.KindAIRoleplay:
 		// Uses the unlock ad unit; not switchable per kind.
 		return true
 	}

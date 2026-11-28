@@ -290,6 +290,12 @@ func (s *Server) unlockLocked(r *http.Request, kind unlock.Kind, itemID string) 
 		}
 		_, err := s.jobs.Get(r.Context(), itemID)
 		return err == nil
+	case kind == unlock.KindExamExplain:
+		return s.ai != nil && s.aiExamExplainLocked(r, itemID)
+	case kind == unlock.KindAIStyle:
+		return s.ai != nil && s.aiStyleLocked(itemID)
+	case kind == unlock.KindAIRoleplay:
+		return s.ai != nil && s.aiRoleplayLocked(itemID)
 	}
 	return false
 }
@@ -690,6 +696,11 @@ func (s *Server) unlockFallback(w http.ResponseWriter, r *http.Request) {
 	// Double XP is a bonus, not access: no ad, no bonus.
 	if strings.HasPrefix(key, string(unlock.KindXPBoost)+":") {
 		writeError(w, http.StatusForbidden, "boost_no_fallback", "2× XP hanya bisa didapat dengan menonton iklan.")
+		return
+	}
+	// A style is a bonus, not access: no ad, no style.
+	if strings.HasPrefix(key, string(unlock.KindAIStyle)+":") {
+		writeError(w, http.StatusForbidden, "style_no_fallback", "Iklan belum tersedia, coba lagi sebentar.")
 		return
 	}
 	// A restore needs a watched ad; otherwise blocking ads would bypass it.

@@ -2,6 +2,7 @@ package aichat
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -20,6 +21,9 @@ type Usage struct {
 	AdGranted   int
 	AdUsed      int
 	PremiumUsed int
+	// AdsWatched counts rewarded ads actually watched for chat credits
+	// (not "unavailable" grants), for the admin revenue estimate.
+	AdsWatched int
 }
 
 func (u Usage) Total() int { return u.FreeUsed + u.AdUsed + u.PremiumUsed }
@@ -67,7 +71,49 @@ type Repository interface {
 	HideConversation(ctx context.Context, userID, lessonKey string) error
 	PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error)
 
+	// RecordAdWatched counts one watched rewarded ad for the admin report.
+	RecordAdWatched(ctx context.Context, userID, day string) error
+	// Conversations lists the user's visible conversations, newest first.
+	Conversations(ctx context.Context, userID string, limit int) ([]ConversationSummary, error)
+	// AnsweredKeys returns the distinct conversation keys starting with
+	// prefix in which the user asked chip, hidden conversations included.
+	AnsweredKeys(ctx context.Context, userID, prefix string, chip Chip) ([]string, error)
+	// Stats aggregates answers per WIB day and source since a cutoff.
+	Stats(ctx context.Context, since time.Time) ([]DayStat, error)
+
 	CachedAnswer(ctx context.Context, key string) (string, bool, error)
 	StoreAnswer(ctx context.Context, key, answer string) error
 	ClearAnswers(ctx context.Context) (int64, error)
 }
+
+// ConversationSummary is one conversation in the user's history list.
+type ConversationSummary struct {
+	LessonKey string
+	Preview   string // the latest message, trimmed
+	Role      string // role of the latest message
+	UpdatedAt time.Time
+}
+
+// DayStat is the usage of one source (the part of the lesson key before
+// ":", e.g. "grammar", "exam", "general") on one WIB day.
+type DayStat struct {
+	Day              string `json:"day"`
+	Source           string `json:"source"`
+	Answers          int    `json:"answers"`
+	Cached           int    `json:"cached"`
+	PromptTokens     int    `json:"promptTokens"`
+	CacheHitTokens   int    `json:"cacheHitTokens"`
+	CompletionTokens int    `json:"completionTokens"`
+	AdsWatched       int    `json:"adsWatched,omitempty"`
+}
+
+// SourceOf is the source part of a conversation key.
+func SourceOf(lessonKey string) string {
+	if i := strings.IndexByte(lessonKey, ':'); i > 0 {
+		return lessonKey[:i]
+	}
+	return lessonKey
+}
+
+// AdsSource is the DayStat source that carries watched chat-credit ads.
+const AdsSource = "ads"

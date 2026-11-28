@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:nihongo_master/core/ads/ad_widgets.dart';
 import 'package:nihongo_master/core/analytics/analytics_service.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/sensei_screen.dart';
 import 'package:nihongo_master/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:nihongo_master/features/billing/presentation/lifetime_offer.dart';
 import 'package:nihongo_master/features/dictionary/presentation/dictionary_screen.dart';
@@ -41,7 +42,14 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
           _selectedIndex = index;
           if (index == 3) _dictionaryOpened = true;
         });
-        const tabs = ['home', 'learn', 'exam', 'dictionary', 'profile'];
+        const tabs = [
+          'home',
+          'learn',
+          'exam',
+          'dictionary',
+          'sensei',
+          'profile',
+        ];
         if (index >= 0 && index < tabs.length) {
           ref.read(analyticsServiceProvider).logTab(tabs[index]);
         }
@@ -72,7 +80,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
             });
             _selectDestination(2);
           },
-          openProfile: () => _selectDestination(4),
+          openProfile: () => _selectDestination(5),
         ),
       ),
       const LearnHubScreen(),
@@ -84,6 +92,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         const DictionaryScreen(embedded: true)
       else
         const SizedBox.shrink(),
+      SenseiScreen(active: _selectedIndex == 4),
       const ProfileScreen(),
     ];
     ref.listen<AuthenticationState>(authControllerProvider, (previous, next) {
@@ -168,6 +177,12 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
             icon: const Icon(Icons.search_outlined),
             selectedIcon: const Icon(Icons.manage_search_rounded),
             label: 'Kamus'.localized(context),
+          ),
+          NavigationDestination(
+            key: const ValueKey('nav-sensei'),
+            icon: const Icon(Icons.auto_awesome_outlined),
+            selectedIcon: const Icon(Icons.auto_awesome),
+            label: 'Sensei',
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline_rounded),

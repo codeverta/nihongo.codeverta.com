@@ -6,7 +6,9 @@ import 'package:nihongo_master/core/ads/ads_config.dart';
 import 'package:nihongo_master/core/ads/interstitial_ads.dart';
 import 'package:nihongo_master/core/ads/rewarded_ads.dart';
 import 'package:nihongo_master/core/analytics/analytics_service.dart';
+import 'package:nihongo_master/core/unlock/unlock_repository.dart';
 import 'package:nihongo_master/features/ai_chat/data/ai_chat_repository.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_style_provider.dart';
 
 typedef AiChatKey = ({AiLessonType type, String lessonId});
 
@@ -24,6 +26,10 @@ enum AiNotice {
   /// A Lifetime user used the daily messages; offer an optional rewarded ad
   /// for [AiChatState.messagesPerAd] more.
   lifetimeAdOffer,
+
+  /// A locked style or the next exam explanations: offer the rewarded
+  /// unlock in [AiChatState.unlock], or Lifetime Access.
+  unlockOffer,
 }
 
 class AiChatState {
@@ -36,6 +42,8 @@ class AiChatState {
     this.error,
     this.retryable = false,
     this.messagesPerAd = 0,
+    this.unlock,
+    this.unlockMessage = '',
   });
 
   final List<AiChatMessage> messages;
@@ -53,6 +61,12 @@ class AiChatState {
   /// Messages one ad adds, for [AiNotice.lifetimeAdOffer].
   final int messagesPerAd;
 
+  /// For [AiNotice.unlockOffer]: what an ad opens (null: Lifetime only).
+  final UnlockTarget? unlock;
+
+  /// For [AiNotice.unlockOffer]: the server's explanation.
+  final String unlockMessage;
+
   AiChatState copyWith({
     List<AiChatMessage>? messages,
     String? Function()? streaming,
@@ -62,6 +76,8 @@ class AiChatState {
     String? Function()? error,
     bool? retryable,
     int? messagesPerAd,
+    UnlockTarget? Function()? unlock,
+    String? unlockMessage,
   }) => AiChatState(
     messages: messages ?? this.messages,
     streaming: streaming != null ? streaming() : this.streaming,
@@ -71,6 +87,8 @@ class AiChatState {
     error: error != null ? error() : this.error,
     retryable: retryable ?? this.retryable,
     messagesPerAd: messagesPerAd ?? this.messagesPerAd,
+    unlock: unlock != null ? unlock() : this.unlock,
+    unlockMessage: unlockMessage ?? this.unlockMessage,
   );
 }
 
@@ -78,8 +96,10 @@ typedef _Request = ({AiChip? chip, String text});
 
 class AiChatController extends StateNotifier<AiChatState> {
   AiChatController(this._ref, this.key) : super(const AiChatState()) {
-    unawaited(loadHistory());
+    _historyLoaded = loadHistory();
   }
+
+  late final Future<void> _historyLoaded;
 
   final Ref _ref;
   final AiChatKey key;
@@ -102,14 +122,25 @@ class AiChatController extends StateNotifier<AiChatState> {
     }
   }
 
+  /// Sends [chip] once the history is loaded, unless the conversation already
+  /// has messages: opening an exam explanation asks for it automatically, and
+  /// reopening it shows the stored answer instead of asking again. A phrase
+  /// is always asked, since each selection is a new question.
+  Future<void> askIfEmpty(AiChip chip, {String text = ''}) async {
+    await _historyLoaded;
+    if (!mounted || state.sending) return;
+    if (chip != AiChip.phrase && state.messages.isNotEmpty) return;
+    await send(chip: chip, text: text);
+  }
+
   /// Sends a quick action or a free-text question.
   Future<void> send({AiChip? chip, String text = ''}) async {
     final trimmed = text.trim();
     if (state.sending) return;
-    if ((chip == null || chip.needsText) && trimmed.isEmpty) return;
+    if ((chip == null || chip.carriesText) && trimmed.isEmpty) return;
     _pending = (
       chip: chip,
-      text: chip == null || chip.needsText ? trimmed : '',
+      text: chip == null || chip.carriesText ? trimmed : '',
     );
     _analytics.logEvent('ai_chat_sent', {
       'chip': chip?.wire ?? 'free_text',
@@ -141,6 +172,7 @@ class AiChatController extends StateNotifier<AiChatState> {
       retryable: false,
     );
     final buffer = StringBuffer();
+    AiQuiz? quiz;
     final done = Completer<void>();
     unawaited(_subscription?.cancel());
     _subscription = _repository
@@ -149,6 +181,7 @@ class AiChatController extends StateNotifier<AiChatState> {
           lessonId: key.lessonId,
           chip: request.chip,
           message: request.text,
+          style: _ref.read(aiStyleProvider),
         )
         .listen(
           (event) {
@@ -157,13 +190,23 @@ class AiChatController extends StateNotifier<AiChatState> {
               case AiDelta(:final text):
                 buffer.write(text);
                 state = state.copyWith(streaming: buffer.toString);
+              case AiQuizEvent(quiz: final received):
+                quiz = received;
+              case AiFeedbackEvent():
+                // Roleplay feedback has its own screen.
+                break;
               case AiDone(:final cached):
                 // A cached answer arrives as one delta; replay it gradually
                 // so it feels the same as a live answer.
                 if (cached) {
                   _revealCached(buffer.toString(), userMessage, done);
                 } else {
-                  _finish(buffer.toString(), done);
+                  _finish(
+                    buffer.toString(),
+                    done,
+                    chip: request.chip,
+                    quiz: quiz,
+                  );
                 }
             }
           },
@@ -182,12 +225,22 @@ class AiChatController extends StateNotifier<AiChatState> {
     await done.future;
   }
 
-  void _finish(String answer, Completer<void> done) {
+  void _finish(
+    String answer,
+    Completer<void> done, {
+    AiChip? chip,
+    AiQuiz? quiz,
+  }) {
     _pending = null;
     state = state.copyWith(
       messages: [
         ...state.messages,
-        AiChatMessage(role: AiRole.assistant, content: answer),
+        AiChatMessage(
+          role: AiRole.assistant,
+          content: answer,
+          chip: chip,
+          quiz: quiz,
+        ),
       ],
       streaming: () => null,
       sending: false,
@@ -214,7 +267,7 @@ class AiChatController extends StateNotifier<AiChatState> {
       state = state.copyWith(streaming: () => answer.substring(0, shown));
       if (shown >= answer.length) {
         timer.cancel();
-        _finish(answer, done);
+        _finish(answer, done, chip: userMessage.chip);
       }
     });
   }
@@ -252,6 +305,16 @@ class AiChatController extends StateNotifier<AiChatState> {
           messagesPerAd: exception.messagesPerAd,
         );
         unawaited(_offerLifetimeAd());
+      case AiChatException.styleLocked || AiChatException.explainLocked:
+        _analytics.logEvent('ai_unlock_offered', {'code': exception.code});
+        state = state.copyWith(
+          messages: before,
+          streaming: () => null,
+          sending: false,
+          unlock: () => exception.unlock,
+          unlockMessage: exception.message,
+          notice: () => AiNotice.unlockOffer,
+        );
       default:
         _analytics.logEvent('ai_error', {'code': exception.code});
         state = state.copyWith(

@@ -34,10 +34,29 @@ type Config struct {
 	// AlertPerDay records an admin diagnostic once an account has sent this
 	// many messages in a day. Zero disables the alert.
 	AlertPerDay int `json:"alertPerDay"`
+	// ExamExplainFree is how many AI exam explanations a free account gets
+	// per exam attempt before a rewarded ad opens more.
+	ExamExplainFree int `json:"examExplainFree"`
+	// ExamExplainPerAd is how many further explanations one ad opens.
+	ExamExplainPerAd int `json:"examExplainPerAd"`
+	// Prices in USD per million tokens, used only for the admin cost report.
+	PriceInputMissPerM float64 `json:"priceInputMissPerM"`
+	PriceInputHitPerM  float64 `json:"priceInputHitPerM"`
+	PriceOutputPerM    float64 `json:"priceOutputPerM"`
+	// RewardedECPM is the estimated USD revenue per 1000 rewarded ads, used
+	// only to compare AI cost with ad revenue in the admin report.
+	RewardedECPM float64 `json:"rewardedEcpm"`
+	// RoleplayFreePerDay / RoleplayPremiumPerDay are the SSW roleplay
+	// sessions per day; each rewarded ad opens one more.
+	RoleplayFreePerDay    int `json:"roleplayFreePerDay"`
+	RoleplayPremiumPerDay int `json:"roleplayPremiumPerDay"`
 }
 
 func DefaultConfig() Config {
-	return Config{Enabled: true, FreePerDay: 3, AdPerDay: 20, PremiumPerDay: 15, LifetimeAdBonus: 5, LifetimeAdPerDay: 4, PerMinute: 6, AlertPerDay: 80}
+	return Config{Enabled: true, FreePerDay: 3, AdPerDay: 20, PremiumPerDay: 15, LifetimeAdBonus: 5, LifetimeAdPerDay: 4, PerMinute: 6, AlertPerDay: 80,
+		ExamExplainFree: 4, ExamExplainPerAd: 5,
+		PriceInputMissPerM: 0.28, PriceInputHitPerM: 0.028, PriceOutputPerM: 0.42, RewardedECPM: 2,
+		RoleplayFreePerDay: 1, RoleplayPremiumPerDay: 5}
 }
 
 func (c Config) Validate() error {
@@ -56,6 +75,18 @@ func (c Config) Validate() error {
 		return errors.New("batas per menit harus 1 sampai 60")
 	case c.AlertPerDay < 0 || c.AlertPerDay > 10000:
 		return errors.New("ambang peringatan harus 0 sampai 10000")
+	case c.ExamExplainFree < 0 || c.ExamExplainFree > 50:
+		return errors.New("pembahasan AI gratis per ujian harus 0 sampai 50")
+	case c.ExamExplainPerAd < 1 || c.ExamExplainPerAd > 50:
+		return errors.New("pembahasan per iklan harus 1 sampai 50")
+	case c.PriceInputMissPerM < 0 || c.PriceInputMissPerM > 100 || c.PriceInputHitPerM < 0 || c.PriceInputHitPerM > 100 || c.PriceOutputPerM < 0 || c.PriceOutputPerM > 100:
+		return errors.New("harga token harus 0 sampai 100 USD per juta token")
+	case c.RewardedECPM < 0 || c.RewardedECPM > 1000:
+		return errors.New("eCPM iklan harus 0 sampai 1000 USD")
+	case c.RoleplayFreePerDay < 0 || c.RoleplayFreePerDay > 20:
+		return errors.New("roleplay gratis harus 0 sampai 20 sesi per hari")
+	case c.RoleplayPremiumPerDay < 1 || c.RoleplayPremiumPerDay > 50:
+		return errors.New("roleplay Lifetime harus 1 sampai 50 sesi per hari")
 	}
 	return nil
 }
