@@ -12,6 +12,7 @@ import 'package:nihongo_master/features/jobs/domain/job_models.dart';
 import 'package:nihongo_master/features/map/data/map_repository.dart';
 import 'package:nihongo_master/features/map/domain/map_models.dart';
 import 'package:nihongo_master/features/map/presentation/map_labels.dart';
+import 'package:nihongo_master/features/map/presentation/map_list_view.dart';
 import 'package:nihongo_master/features/map/presentation/prefecture_living_card.dart';
 import 'package:nihongo_master/features/map/presentation/prefecture_profile_screen.dart';
 
@@ -42,6 +43,12 @@ class _JapanMapScreenState extends ConsumerState<JapanMapScreen>
   final Set<String> _categories = {...mapCategories};
   String? _selected;
 
+  /// Map or list of the same data; search and filters apply to both.
+  bool _listMode = false;
+  MapListTab _listTab = MapListTab.spots;
+  final _search = TextEditingController();
+  String _query = '';
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +62,7 @@ class _JapanMapScreenState extends ConsumerState<JapanMapScreen>
   void dispose() {
     _zoom.dispose();
     _transform.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -116,6 +124,15 @@ class _JapanMapScreenState extends ConsumerState<JapanMapScreen>
   ) async {
     setState(() => _selected = prefecture.code);
     _zoomTo(bounds, viewport);
+    await _showPrefectureSheet(prefecture, spots, counts);
+    if (mounted) setState(() => _selected = null);
+  }
+
+  Future<void> _showPrefectureSheet(
+    PrefectureShape prefecture,
+    List<MapSpot> spots,
+    JobCounts counts,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -126,7 +143,6 @@ class _JapanMapScreenState extends ConsumerState<JapanMapScreen>
         jobCount: counts[prefecture.code],
       ),
     );
-    if (mounted) setState(() => _selected = null);
   }
 
   @override
@@ -146,22 +162,68 @@ class _JapanMapScreenState extends ConsumerState<JapanMapScreen>
           }
         : null;
     final allSpots = spots.valueOrNull?.spots ?? const <MapSpot>[];
+    final loadedGeometry = geometry.valueOrNull;
     final visibleSpots = _showSpots
-        ? allSpots.where((s) => _categories.contains(s.category)).toList()
+        ? searchMapSpots(
+            allSpots,
+            query: _query,
+            categories: _categories,
+            lang: mapLanguage(context),
+            geometry: loadedGeometry,
+            categoryName: (category) => categoryLabel(context, category),
+          )
         : const <MapSpot>[];
     return Scaffold(
       appBar: AppBar(
         title: Text('Peta Jepang'.localized(context)),
         actions: [
           IconButton(
-            tooltip: 'Tampilkan seluruh Jepang'.localized(context),
-            onPressed: _resetZoom,
-            icon: const Icon(Icons.zoom_out_map_rounded),
+            key: const Key('map-view-toggle'),
+            tooltip: (_listMode ? 'Lihat peta' : 'Lihat daftar').localized(
+              context,
+            ),
+            onPressed: () => setState(() => _listMode = !_listMode),
+            icon: Icon(_listMode ? Icons.map_rounded : Icons.view_list_rounded),
           ),
+          if (!_listMode)
+            IconButton(
+              tooltip: 'Tampilkan seluruh Jepang'.localized(context),
+              onPressed: _resetZoom,
+              icon: const Icon(Icons.zoom_out_map_rounded),
+            ),
         ],
       ),
       body: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: TextField(
+              key: const Key('map-search'),
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onChanged: (value) => setState(() => _query = value),
+              onTapOutside: (_) => FocusScope.of(context).unfocus(),
+              decoration: InputDecoration(
+                isDense: true,
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: 'Cari tempat atau prefektur…'.localized(context),
+                border: const OutlineInputBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(24)),
+                ),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const Key('map-search-clear'),
+                        tooltip: 'Hapus pencarian'.localized(context),
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => setState(() {
+                          _search.clear();
+                          _query = '';
+                        }),
+                      ),
+              ),
+            ),
+          ),
           _Filters(
             showSpots: _showSpots,
             showJobs: _showJobs,
@@ -192,99 +254,121 @@ class _JapanMapScreenState extends ConsumerState<JapanMapScreen>
                 child: Text('Coba lagi'.localized(context)),
               ),
             ),
-          Expanded(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.lerp(
+          if (_listMode)
+            Expanded(
+              child: MapListView(
+                tab: _listTab,
+                onTab: (tab) => setState(() => _listTab = tab),
+                spots: visibleSpots,
+                prefectures: searchPrefectures(
+                  loadedGeometry?.prefectures ?? const [],
+                  _query,
+                ),
+                geometry: loadedGeometry,
+                counts: counts,
+                showJobs: _showJobs,
+                living: living,
+                allSpots: allSpots,
+                query: _query,
+                onSpot: (spot) => context.push('/map/spot/${spot.id}'),
+                onPrefecture: (prefecture) =>
+                    _showPrefectureSheet(prefecture, allSpots, counts),
+              ),
+            )
+          else
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color.lerp(
+                        SakuraColors.of(context).mapSea,
+                        Colors.white,
+                        dark ? 0.04 : 0.45,
+                      )!,
                       SakuraColors.of(context).mapSea,
-                      Colors.white,
-                      dark ? 0.04 : 0.45,
-                    )!,
-                    SakuraColors.of(context).mapSea,
+                    ],
+                  ),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: geometry.when(
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (_, __) => Center(
+                          child: Text(
+                            'Peta tidak dapat ditampilkan.'.localized(context),
+                          ),
+                        ),
+                        data: (geometry) => LayoutBuilder(
+                          builder: (context, constraints) {
+                            final viewport = constraints.biggest;
+                            final mapSize =
+                                viewport.width / viewport.height >
+                                    geometry.aspectRatio
+                                ? Size(
+                                    viewport.height * geometry.aspectRatio,
+                                    viewport.height,
+                                  )
+                                : Size(
+                                    viewport.width,
+                                    viewport.width / geometry.aspectRatio,
+                                  );
+                            final origin = Offset(
+                              (viewport.width - mapSize.width) / 2,
+                              (viewport.height - mapSize.height) / 2,
+                            );
+                            _viewport = viewport;
+                            return _MapCanvas(
+                              key: ValueKey(mapSize),
+                              geometry: geometry,
+                              mapSize: mapSize,
+                              origin: origin,
+                              viewport: viewport,
+                              transform: _transform,
+                              selected: _selected,
+                              spots: visibleSpots,
+                              counts: _showJobs
+                                  ? counts
+                                  : const JobCounts(counts: {}),
+                              wageColors: wageColors,
+                              onPrefecture: (prefecture, bounds) =>
+                                  _openPrefecture(
+                                    prefecture,
+                                    bounds.shift(origin),
+                                    viewport,
+                                    allSpots,
+                                    counts,
+                                  ),
+                              onSpot: (spot) =>
+                                  context.push('/map/spot/${spot.id}'),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    if (wageColors != null)
+                      const Positioned(
+                        left: 14,
+                        bottom: 20,
+                        child: WageHeatLegend(),
+                      ),
+                    Positioned(
+                      right: 14,
+                      bottom: 20,
+                      child: _ZoomControls(
+                        onZoomIn: () => _zoomBy(1.6),
+                        onZoomOut: () => _zoomBy(1 / 1.6),
+                        onReset: _resetZoom,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: geometry.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (_, __) => Center(
-                        child: Text(
-                          'Peta tidak dapat ditampilkan.'.localized(context),
-                        ),
-                      ),
-                      data: (geometry) => LayoutBuilder(
-                        builder: (context, constraints) {
-                          final viewport = constraints.biggest;
-                          final mapSize =
-                              viewport.width / viewport.height >
-                                  geometry.aspectRatio
-                              ? Size(
-                                  viewport.height * geometry.aspectRatio,
-                                  viewport.height,
-                                )
-                              : Size(
-                                  viewport.width,
-                                  viewport.width / geometry.aspectRatio,
-                                );
-                          final origin = Offset(
-                            (viewport.width - mapSize.width) / 2,
-                            (viewport.height - mapSize.height) / 2,
-                          );
-                          _viewport = viewport;
-                          return _MapCanvas(
-                            key: ValueKey(mapSize),
-                            geometry: geometry,
-                            mapSize: mapSize,
-                            origin: origin,
-                            viewport: viewport,
-                            transform: _transform,
-                            selected: _selected,
-                            spots: visibleSpots,
-                            counts: _showJobs
-                                ? counts
-                                : const JobCounts(counts: {}),
-                            wageColors: wageColors,
-                            onPrefecture: (prefecture, bounds) =>
-                                _openPrefecture(
-                                  prefecture,
-                                  bounds.shift(origin),
-                                  viewport,
-                                  allSpots,
-                                  counts,
-                                ),
-                            onSpot: (spot) =>
-                                context.push('/map/spot/${spot.id}'),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  if (wageColors != null)
-                    const Positioned(
-                      left: 14,
-                      bottom: 20,
-                      child: WageHeatLegend(),
-                    ),
-                  Positioned(
-                    right: 14,
-                    bottom: 20,
-                    child: _ZoomControls(
-                      onZoomIn: () => _zoomBy(1.6),
-                      onZoomOut: () => _zoomBy(1 / 1.6),
-                      onReset: _resetZoom,
-                    ),
-                  ),
-                ],
-              ),
             ),
-          ),
         ],
       ),
     );

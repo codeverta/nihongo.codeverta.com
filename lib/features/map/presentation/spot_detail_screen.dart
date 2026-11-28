@@ -10,10 +10,11 @@ import 'package:nihongo_master/features/map/presentation/map_image.dart';
 import 'package:nihongo_master/features/map/presentation/map_labels.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-Uri googleMapsUri(MapSpot spot) => Uri.https('www.google.com', '/maps/search/', {
-  'api': '1',
-  'query': '${spot.lat},${spot.lng}',
-});
+Uri googleMapsUri(MapSpot spot) => Uri.https(
+  'www.google.com',
+  '/maps/search/',
+  {'api': '1', 'query': '${spot.lat},${spot.lng}'},
+);
 
 Future<void> _open(String url) async {
   final uri = Uri.tryParse(url);
@@ -88,8 +89,8 @@ class _SpotDetail extends StatelessWidget {
         ),
       ),
     );
-    Widget fallbackNote(LocalizedText text) => text.sourceLang == 'en' &&
-            lang != 'en'
+    Widget fallbackNote(LocalizedText text) =>
+        text.sourceLang == 'en' && lang != 'en'
         ? Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
@@ -295,7 +296,9 @@ class _Attribution extends StatelessWidget {
       if (image.author.isNotEmpty) '© ${image.author}',
       if (image.license.isNotEmpty) image.license,
     ].join(' · ');
-    final link = image.sourceUrl.isNotEmpty ? image.sourceUrl : image.licenseUrl;
+    final link = image.sourceUrl.isNotEmpty
+        ? image.sourceUrl
+        : image.licenseUrl;
     return InkWell(
       onTap: link.isEmpty ? null : () => unawaited(_open(link)),
       child: Text(
