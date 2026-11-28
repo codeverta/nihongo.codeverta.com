@@ -74,6 +74,47 @@ void main() {
     },
   );
 
+  test(
+    'a 401 from one endpoint keeps a session /auth/me still accepts',
+    () async {
+      SharedPreferences.setMockInitialValues({'is_first_time': false});
+      final preferences = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          offlineAccessStoreProvider.overrideWithValue(
+            OfflineAccessStore(
+              preferences,
+              secretStorage: _TestSecretStorage(),
+            ),
+          ),
+          learningCacheProvider.overrideWith(
+            (ref) => PersistentLearningCache.open(
+              persistence: MemoryLearningCachePersistence(),
+            ),
+          ),
+          apiBaseUrlProvider.overrideWithValue('https://api.example.com/v1'),
+        ],
+      );
+      final adapter = _RevokedSessionAdapter(meAccepts: true);
+      final dio = container.read(dioProvider)..httpClientAdapter = adapter;
+      addTearDown(() {
+        container.dispose();
+        dio.close(force: true);
+      });
+
+      await preferences.setString(authTokenStorageKey, 'valid-token');
+      await expectLater(
+        dio.get<dynamic>('/news/some-article'),
+        throwsA(isA<DioException>()),
+      );
+
+      final access = container.read(offlineAccessStoreProvider);
+      expect(await access.readSessionToken(), 'valid-token');
+      expect(adapter.paths, contains('/v1/auth/me'));
+    },
+  );
+
   test('expired sessions redirect any protected page to login', () {
     expect(
       redirectToLoginIfSessionExpired(
@@ -106,7 +147,12 @@ class _TestSecretStorage implements OfflineSecretStorage {
 }
 
 class _RevokedSessionAdapter implements HttpClientAdapter {
+  _RevokedSessionAdapter({this.meAccepts = false});
+
+  /// Whether `/auth/me` still accepts the token (only the first call is 401).
+  final bool meAccepts;
   final authorizationHeaders = <String?>[];
+  final paths = <String>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -121,6 +167,16 @@ class _RevokedSessionAdapter implements HttpClientAdapter {
       }
     }
     authorizationHeaders.add(authorization);
+    paths.add(options.uri.path);
+    if (meAccepts && options.uri.path.endsWith('/auth/me')) {
+      return ResponseBody.fromString(
+        jsonEncode({'data': <String, dynamic>{}}),
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    }
     return ResponseBody.fromString(
       jsonEncode({
         'error': {

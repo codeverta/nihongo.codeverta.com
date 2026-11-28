@@ -1734,6 +1734,13 @@ const _englishCopy = <String, String>{
   'Sejarah': 'History',
   'Peta Jepang': 'Japan map',
   'Tampilkan seluruh Jepang': 'Show all of Japan',
+  'Lihat peta': 'Show map',
+  'Lihat daftar': 'Show list',
+  'Cari tempat atau prefektur…': 'Search places or prefectures…',
+  'Tempat': 'Places',
+  'Belum ada tempat untuk filter ini.': 'No places for this filter yet.',
+  'Data prefektur belum tersedia.': 'Prefecture data is not available yet.',
+  'Tidak ada hasil untuk': 'No results for',
   'Offline: menampilkan data peta yang tersimpan.':
       'Offline: showing saved map data.',
   'Tempat belum dapat dimuat. Periksa koneksi dan coba lagi.':

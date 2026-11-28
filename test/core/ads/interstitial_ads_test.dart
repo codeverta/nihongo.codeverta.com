@@ -149,6 +149,50 @@ void main() {
       },
     );
 
+    test('free users see one after every two AI answers', () async {
+      final (_, controller) = await setUp(_config);
+      await controller.showBeforeAiRequest();
+      controller.recordAiAnswer();
+      await controller.showBeforeAiRequest();
+      expect(gateway.loads, 0, reason: 'one answer is not enough');
+      controller.recordAiAnswer();
+      expect(gateway.loads, 1, reason: 'preloads for the next request');
+      await controller.showBeforeAiRequest();
+      expect(gateway.shows, 1, reason: 'no minute pacing for AI');
+      controller.recordAiAnswer();
+      gateway.loaded = true;
+      await controller.showBeforeAiRequest();
+      expect(gateway.shows, 1, reason: 'the count restarted after the ad');
+    });
+
+    test('AI ads are off at zero and for Premium users', () async {
+      final (_, off) = await setUp(
+        const AdsConfig(
+          enabled: true,
+          interstitial: AdPlacementConfig(
+            enabled: true,
+            unitId: testInterstitialAdUnitId,
+            every: 10,
+          ),
+          aiInterstitialEvery: 0,
+        ),
+      );
+      gateway.loaded = true;
+      for (var i = 0; i < 5; i++) {
+        off.recordAiAnswer();
+      }
+      await off.showBeforeAiRequest();
+      expect(gateway.shows, 0);
+
+      final (_, premium) = await setUp(null);
+      gateway.loaded = true;
+      for (var i = 0; i < 5; i++) {
+        premium.recordAiAnswer();
+      }
+      await premium.showBeforeAiRequest();
+      expect(gateway.shows, 0);
+    });
+
     test('a rewarded ad restarts the count', () async {
       final (_, controller) = await setUp(_config);
       gateway.loaded = true;

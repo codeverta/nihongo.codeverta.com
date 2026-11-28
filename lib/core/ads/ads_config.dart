@@ -6,6 +6,9 @@ const testNativeAdUnitId = 'ca-app-pub-3940256099942544/2247696110';
 const testRewardedAdUnitId = 'ca-app-pub-3940256099942544/5224354917';
 const testInterstitialAdUnitId = 'ca-app-pub-3940256099942544/1033173712';
 
+/// AI answers between full-screen ads for free users.
+const defaultAiInterstitialEvery = 2;
+
 /// Default cards an Anki session needs before it counts as finished.
 const defaultAnkiSessionMinCards = 10;
 
@@ -152,6 +155,7 @@ class AdsConfig {
     this.ankiSessionMinCards = defaultAnkiSessionMinCards,
     this.xpBoostRewarded = const AdPlacementConfig(),
     this.xpBoostKinds = const CompletionKindsConfig(),
+    this.aiInterstitialEvery = defaultAiInterstitialEvery,
   });
 
   factory AdsConfig.fromJson(Object? json) {
@@ -177,6 +181,10 @@ class AdsConfig {
       newsArticleNative: AdPlacementConfig.fromJson(json['newsArticleNative']),
       xpBoostRewarded: AdPlacementConfig.fromJson(json['xpBoostRewarded']),
       xpBoostKinds: CompletionKindsConfig.fromJson(json['xpBoostKinds']),
+      aiInterstitialEvery: switch (json['aiInterstitialEvery']) {
+        final int n when n >= 0 && n <= 20 => n,
+        _ => defaultAiInterstitialEvery,
+      },
       ankiSessionMinCards: switch (json['ankiSessionMinCards']) {
         final int n when n >= 1 && n <= 100 => n,
         _ => defaultAnkiSessionMinCards,
@@ -235,6 +243,10 @@ class AdsConfig {
   /// Which activities offer [xpBoostRewarded].
   final CompletionKindsConfig xpBoostKinds;
 
+  /// After this many AI answers (Tanya AI, Sensei, roleplay), the
+  /// [interstitial] unit shows before the next AI request. Zero is off.
+  final int aiInterstitialEvery;
+
   /// Debug builds must never request real ads, so swap in Google test units.
   AdsConfig withTestUnits() => AdsConfig(
     enabled: enabled,
@@ -254,5 +266,6 @@ class AdsConfig {
     ankiSessionMinCards: ankiSessionMinCards,
     xpBoostRewarded: xpBoostRewarded.withUnit(testRewardedAdUnitId),
     xpBoostKinds: xpBoostKinds,
+    aiInterstitialEvery: aiInterstitialEvery,
   );
 }

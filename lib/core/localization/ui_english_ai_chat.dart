@@ -142,6 +142,7 @@ const uiEnglishAiChat = <String, String>{
   'Balasan tersisa:': 'Replies left:',
   'Jawab dalam bahasa Jepang…': 'Reply in Japanese…',
   'Sensei berperan sebagai:': 'Sensei plays:',
+  'Kamu berperan sebagai:': 'You play:',
   'Tujuanmu:': 'Your goal:',
   'Koreksi': 'Corrections',
   'Frasa yang berguna': 'Useful phrases',
