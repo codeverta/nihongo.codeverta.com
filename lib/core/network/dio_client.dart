@@ -23,8 +23,16 @@ final dioProvider = Provider<Dio>((ref) {
   final apiBaseUrl = ref.watch(apiBaseUrlProvider);
   final cache = ref.watch(learningCacheProvider.future);
   var disposed = false;
+  // One 401 is not proof the login is gone (a gated endpoint, a request
+  // racing a deploy): ask /auth/me before signing the user out.
+  late final Dio dio;
+  final sessionCheck = SessionRejectionCheck(
+    baseUrl: apiBaseUrl,
+    // Same transport as the app's client, without its interceptors.
+    adapter: () => dio.httpClientAdapter,
+  );
 
-  final dio = Dio(
+  dio = Dio(
     BaseOptions(
       baseUrl: apiBaseUrl,
       connectTimeout: const Duration(seconds: 10),
@@ -113,7 +121,8 @@ final dioProvider = Provider<Dio>((ref) {
         if (statusCode == 401 &&
             requestToken != null &&
             requestToken == storedToken &&
-            !_isAuthenticationSubmission(error.requestOptions.path)) {
+            !_isAuthenticationSubmission(error.requestOptions.path) &&
+            await sessionCheck.rejected(requestToken)) {
           await access.clearSessionToken();
           final response = error.response;
           if (response != null) {
@@ -210,3 +219,46 @@ String? _bearerToken(RequestOptions request) {
 
 bool _isAuthenticationSubmission(String path) =>
     path.endsWith('/auth/login') || path.endsWith('/auth/google');
+
+/// Confirms that the server really rejects a session token before the app
+/// signs the user out. Concurrent 401s for the same token share one check.
+class SessionRejectionCheck {
+  SessionRejectionCheck({
+    required this.baseUrl,
+    required HttpClientAdapter Function() adapter,
+  }) : _adapter = adapter;
+
+  final String baseUrl;
+  final HttpClientAdapter Function() _adapter;
+  final Map<String, Future<bool>> _pending = {};
+
+  /// True only when `/auth/me` answers 401 for [token]. A network error, a
+  /// 5xx or a success keeps the session.
+  Future<bool> rejected(String token) =>
+      _pending[token] ??= _check(token).whenComplete(() {
+        // A block body: returning the removed future would await itself.
+        _pending.remove(token);
+      });
+
+  Future<bool> _check(String token) async {
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 10),
+        headers: {'Accept': 'application/json'},
+      ),
+    )..httpClientAdapter = _adapter();
+    try {
+      await dio.get<void>(
+        '/auth/me',
+        options: Options(headers: {'Authorization': 'Bearer $token'}),
+      );
+      return false;
+    } on DioException catch (error) {
+      return error.response?.statusCode == 401;
+    } on Object {
+      return false;
+    }
+  }
+}

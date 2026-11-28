@@ -309,6 +309,7 @@ class AiRoleplayScenario {
     required this.goal,
     required this.opening,
     required this.openingMeaning,
+    this.studentRole = '',
   });
 
   factory AiRoleplayScenario.fromJson(Map<String, dynamic> json) =>
@@ -318,6 +319,7 @@ class AiRoleplayScenario {
         title: json['title'] as String? ?? '',
         situation: json['situation'] as String? ?? '',
         role: json['role'] as String? ?? '',
+        studentRole: json['studentRole'] as String? ?? '',
         goal: json['goal'] as String? ?? '',
         opening: json['opening'] as String? ?? '',
         openingMeaning: json['openingMean'] as String? ?? '',
@@ -330,6 +332,9 @@ class AiRoleplayScenario {
   final String title;
   final String situation;
   final String role;
+
+  /// Who the student plays. Empty from servers older than this field.
+  final String studentRole;
   final String goal;
   final String opening;
   final String openingMeaning;

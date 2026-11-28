@@ -204,3 +204,20 @@ func TestConfigMigratesTheOldLifetimeLimitOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestRoleplayMessagesKeepRolesApart(t *testing.T) {
+	for _, s := range RoleplayScenarios {
+		if s.StudentRole == "" {
+			t.Fatalf("scenario %s has no student role", s.ID)
+		}
+	}
+	s, _ := RoleplayScenarioByID("cleaning-complaint")
+	msgs := BuildRoleplayMessages(s, "id", StyleFormal, nil, ChipNone, "ごめんなさい、今すぐ掃除します。")
+	if len(msgs) != 3 || msgs[1].Role != "assistant" || !strings.Contains(msgs[1].Content, s.Opening) {
+		t.Fatalf("opening must be Sensei's first turn: %+v", msgs)
+	}
+	system := msgs[0].Content
+	if !strings.Contains(system, "You play ONLY this character: "+s.Role) || !strings.Contains(system, "The student plays: "+s.StudentRole) {
+		t.Fatalf("system prompt does not name both roles: %s", system)
+	}
+}

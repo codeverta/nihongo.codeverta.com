@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nihongo_master/core/ads/interstitial_ads.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
 import 'package:nihongo_master/core/unlock/unlock_sheet.dart';
 import 'package:nihongo_master/features/ai_chat/data/ai_chat_repository.dart';
@@ -157,6 +158,7 @@ class _RoleplayChatScreenState extends ConsumerState<RoleplayChatScreen> {
   bool _sending = false;
   String _pendingText = '';
   bool _pendingFeedback = false;
+  double _keyboardInset = 0;
   StreamSubscription<AiStreamEvent>? _subscription;
 
   AiChatRepository get _repository => ref.read(aiChatRepositoryProvider);
@@ -215,6 +217,11 @@ class _RoleplayChatScreenState extends ConsumerState<RoleplayChatScreen> {
     _pendingText = message;
     _pendingFeedback = feedback;
     if (!feedback) _input.clear();
+    // Free users: a full-screen ad after every few AI answers, before the
+    // next request so it never covers a reply being read.
+    setState(() => _sending = true);
+    await ref.read(interstitialControllerProvider).showBeforeAiRequest();
+    if (!mounted) return;
     setState(() {
       _sending = true;
       _error = null;
@@ -243,7 +250,10 @@ class _RoleplayChatScreenState extends ConsumerState<RoleplayChatScreen> {
                 _scrollToEnd();
               case AiFeedbackEvent(:final feedback):
                 setState(() => _feedback = feedback);
-              case AiDone():
+              case AiDone(:final cached):
+                if (!cached) {
+                  ref.read(interstitialControllerProvider).recordAiAnswer();
+                }
                 setState(() {
                   if (buffer.isNotEmpty) {
                     _lines.add((
@@ -309,7 +319,14 @@ class _RoleplayChatScreenState extends ConsumerState<RoleplayChatScreen> {
     final theme = Theme.of(context);
     final finished = _turns >= widget.maxTurns;
     final canSend = !_sending && !finished && _feedback == null;
+    // Keep the latest line in view when the keyboard opens or closes.
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (inset != _keyboardInset) {
+      _keyboardInset = inset;
+      _scrollToEnd();
+    }
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: Text(widget.scenario.title.localized(context)),
         actions: [
@@ -386,12 +403,9 @@ class _RoleplayChatScreenState extends ConsumerState<RoleplayChatScreen> {
             )
           else
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                12,
-                4,
-                8,
-                12 + MediaQuery.viewInsetsOf(context).bottom,
-              ),
+              // The Scaffold already resizes above the keyboard; adding the
+              // inset here again pushed the input to the top of the screen.
+              padding: const EdgeInsets.fromLTRB(12, 4, 8, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -474,6 +488,12 @@ class _ScenarioHeader extends StatelessWidget {
             '${'Sensei berperan sebagai:'.localized(context)} ${scenario.role.localized(context)}',
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
+          if (scenario.studentRole.isNotEmpty)
+            Text(
+              '${'Kamu berperan sebagai:'.localized(context)} ${scenario.studentRole.localized(context)}',
+              key: const ValueKey('roleplay-student-role'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
           const SizedBox(height: 4),
           Text(scenario.situation.localized(context)),
           const SizedBox(height: 4),

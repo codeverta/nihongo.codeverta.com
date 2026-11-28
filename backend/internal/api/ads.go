@@ -97,7 +97,13 @@ type AdsConfig struct {
 	// XPBoostDailyCap is how many activities a user can double per day, with
 	// an ad or (Lifetime) without. Zero means the default.
 	XPBoostDailyCap int `json:"xpBoostDailyCap"`
+	// AIInterstitialEvery shows the full-screen ad (the Interstitial unit)
+	// to free users before the next AI request after every N AI answers
+	// (Tanya AI, Sensei, roleplay). Zero turns it off.
+	AIInterstitialEvery int `json:"aiInterstitialEvery"`
 }
+
+const defaultAIInterstitialEvery = 2
 
 const defaultXPBoostDailyCap = 10
 
@@ -230,6 +236,7 @@ func defaultAdsConfig() AdsConfig {
 		XPBoostRewarded:      AdPlacement{Enabled: true, UnitID: testRewardedAdUnit},
 		XPBoostKinds:         CompletionKinds{Lessons: true, Exams: true, Practice: true},
 		XPBoostDailyCap:      defaultXPBoostDailyCap,
+		AIInterstitialEvery:  defaultAIInterstitialEvery,
 	}
 }
 
@@ -265,6 +272,9 @@ func validateAdsConfig(config AdsConfig) error {
 	}
 	if config.XPRepeatDailyCap != 0 && (config.XPRepeatDailyCap < 10 || config.XPRepeatDailyCap > 1000) {
 		return fmt.Errorf("xpRepeatDailyCap: batas XP pengulangan harus 10 sampai 1000 per hari")
+	}
+	if config.AIInterstitialEvery < 0 || config.AIInterstitialEvery > 20 {
+		return fmt.Errorf("aiInterstitialEvery: iklan AI harus 0 sampai 20 jawaban (0 = mati)")
 	}
 	if config.AnkiSessionMinCards != 0 && (config.AnkiSessionMinCards < 1 || config.AnkiSessionMinCards > 100) {
 		return fmt.Errorf("ankiSessionMinCards: ambang sesi Anki harus 1 sampai 100 kartu")
@@ -396,6 +406,9 @@ func (s *Server) updateAdsConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, ok := sent["xpBoostDailyCap"]; !ok {
 		input.XPBoostDailyCap = current.XPBoostDailyCap
+	}
+	if _, ok := sent["aiInterstitialEvery"]; !ok {
+		input.AIInterstitialEvery = current.AIInterstitialEvery
 	}
 	if err := validateAdsConfig(input); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_ads_config", err.Error())

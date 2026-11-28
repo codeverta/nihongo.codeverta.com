@@ -11,6 +11,7 @@ import 'package:nihongo_master/features/jobs/domain/job_models.dart';
 import 'package:nihongo_master/features/map/data/map_repository.dart';
 import 'package:nihongo_master/features/map/domain/map_models.dart';
 import 'package:nihongo_master/features/map/presentation/japan_map_screen.dart';
+import 'package:nihongo_master/features/map/presentation/map_list_view.dart';
 import 'package:nihongo_master/features/map/presentation/spot_detail_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -34,11 +35,7 @@ Map<String, dynamic> spotJson({
   'reading': 'ふしみいなりたいしゃ',
   'summary': {
     'id': summaryId.isEmpty
-        ? {
-            'text': 'Head shrine of Inari.',
-            'sourceLang': 'en',
-            'manual': false,
-          }
+        ? {'text': 'Head shrine of Inari.', 'sourceLang': 'en', 'manual': false}
         : {'text': summaryId, 'sourceLang': 'id', 'manual': true},
     'en': {
       'text': 'Head shrine of Inari.',
@@ -46,7 +43,10 @@ Map<String, dynamic> spotJson({
       'manual': false,
     },
   },
-  'tips': {'id': {'text': ''}, 'en': {'text': ''}},
+  'tips': {
+    'id': {'text': ''},
+    'en': {'text': ''},
+  },
   'phrases': [
     {
       'japanese': '鳥居',
@@ -89,14 +89,14 @@ Widget app(
   Locale locale = const Locale('id'),
   List<Override> overrides = const [],
 }) => ProviderScope(
-      overrides: overrides,
-      child: MaterialApp(
-        locale: locale,
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: child,
-      ),
-    );
+  overrides: overrides,
+  child: MaterialApp(
+    locale: locale,
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    home: child,
+  ),
+);
 
 void main() {
   group('models', () {
@@ -219,6 +219,40 @@ void main() {
     });
   });
 
+  group('search', () {
+    final spot = MapSpot.fromJson(spotJson());
+    List<MapSpot> run(String query, {Set<String>? categories}) =>
+        searchMapSpots(
+          [spot],
+          query: query,
+          categories: categories ?? {...mapCategories},
+          lang: 'id',
+          geometry: geometry,
+        );
+
+    test('matches names, Japanese, reading and prefecture', () {
+      expect(run(''), [spot]);
+      expect(run('fushimi inari'), [spot]);
+      expect(run('FushimiInari'), [spot]);
+      expect(run('伏見'), [spot]);
+      expect(run('ふしみ'), [spot]);
+      expect(run('Kyōto'), [spot]);
+      expect(run('osaka'), isEmpty);
+      expect(run('fushimi', categories: {'food'}), isEmpty);
+    });
+
+    test('prefectures match by name, Japanese name and stay in code order', () {
+      expect(
+        searchPrefectures(geometry.prefectures, 'tokyo').single.code,
+        '13',
+      );
+      expect(searchPrefectures(geometry.prefectures, '大阪').single.code, '27');
+      final all = searchPrefectures(geometry.prefectures, '');
+      expect(all, hasLength(geometry.prefectures.length));
+      expect(all.first.code, '01');
+    });
+  });
+
   group('screens', () {
     List<Override> overrides({Map<String, int> counts = const {'26': 3}}) => [
       japanGeometryProvider.overrideWith((ref) async => geometry),
@@ -283,6 +317,40 @@ void main() {
       );
       expect(find.text('Fushimi Inari-taisha'), findsWidgets);
       expect(find.byKey(const Key('map-all-jobs')), findsOneWidget);
+    });
+
+    testWidgets('list view shows places and prefectures and searches', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        app(const JapanMapScreen(), overrides: overrides()),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('map-view-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('japan-map')), findsNothing);
+      expect(find.byKey(const Key('map-list-spot-fushimi')), findsOneWidget);
+
+      // Searching by prefecture name finds the place in it.
+      await tester.enterText(find.byKey(const Key('map-search')), 'kyoto');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('map-list-spot-fushimi')), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('map-search')), 'hokkaido');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('map-list-empty')), findsOneWidget);
+
+      await tester.tap(find.text('Prefektur (1)'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('map-list-prefecture-01')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('map-list-prefecture-01')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('北海道'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('job layer can be hidden', (tester) async {

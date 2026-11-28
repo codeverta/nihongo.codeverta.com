@@ -147,7 +147,12 @@ class AiChatController extends StateNotifier<AiChatState> {
       'lesson_type': key.type.name,
       'lesson_id': key.lessonId,
     });
-    await _run(_pending!);
+    // Free users: a full-screen ad after every few AI answers, shown before
+    // the next question so it never covers an answer being read.
+    final pending = _pending!;
+    await _ref.read(interstitialControllerProvider).showBeforeAiRequest();
+    if (!mounted || state.sending) return;
+    await _run(pending);
   }
 
   Future<void> retry() async {
@@ -201,6 +206,7 @@ class AiChatController extends StateNotifier<AiChatState> {
                 if (cached) {
                   _revealCached(buffer.toString(), userMessage, done);
                 } else {
+                  _ref.read(interstitialControllerProvider).recordAiAnswer();
                   _finish(
                     buffer.toString(),
                     done,

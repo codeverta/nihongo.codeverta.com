@@ -231,7 +231,56 @@ class InterstitialController {
 
   /// Restarts the count after any full-screen ad, including rewarded ones,
   /// so users never see two in quick succession.
-  void markFullScreenAdShown() => pacer.reset(_clock());
+  void markFullScreenAdShown() {
+    pacer.reset(_clock());
+    _aiAnswers = 0;
+  }
+
+  /// AI answers received since the last full-screen ad.
+  int _aiAnswers = 0;
+
+  AdPlacementConfig? _aiPlacement() {
+    if (_disposed) return null;
+    final config = _ref.read(adsReadyProvider).valueOrNull;
+    final placement = config?.interstitial;
+    if (config == null || placement == null || !placement.usable) return null;
+    if (config.aiInterstitialEvery <= 0) return null;
+    return placement;
+  }
+
+  int get _aiEvery =>
+      _ref.read(adsReadyProvider).valueOrNull?.aiInterstitialEvery ?? 0;
+
+  /// Call after a live (not cached) AI answer finished. Free users only;
+  /// starts loading the ad once the next request will need it.
+  void recordAiAnswer() {
+    final placement = _aiPlacement();
+    if (placement == null) return;
+    _aiAnswers++;
+    final gateway = _ref.read(interstitialAdGatewayProvider);
+    if (_aiAnswers >= _aiEvery && !gateway.ready) {
+      unawaited(gateway.load(placement.unitId));
+    }
+  }
+
+  /// Call right before an AI request. After every [AdsConfig.aiInterstitialEvery]
+  /// answers it shows the full-screen ad first, so it never covers an answer
+  /// the user is reading. Never makes the user wait for an ad to load.
+  Future<void> showBeforeAiRequest() async {
+    final placement = _aiPlacement();
+    if (placement == null || _showing || _aiAnswers < _aiEvery) return;
+    final gateway = _ref.read(interstitialAdGatewayProvider);
+    if (!gateway.ready) {
+      unawaited(gateway.load(placement.unitId));
+      return;
+    }
+    _showing = true;
+    try {
+      if (await gateway.show()) markFullScreenAdShown();
+    } finally {
+      _showing = false;
+    }
+  }
 
   void dispose() {
     _disposed = true;

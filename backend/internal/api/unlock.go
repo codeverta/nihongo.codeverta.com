@@ -312,7 +312,14 @@ func (s *Server) gateNews(w http.ResponseWriter, r *http.Request, articleID stri
 	if !s.adsSnapshot().ContentGates.News {
 		return false
 	}
-	id, ok := s.store.ResolveSession(bearerToken(r))
+	id, ok, lookupErr := s.store.ResolveSessionChecked(bearerToken(r))
+	if lookupErr != nil {
+		// A database hiccup is not a missing login: a 401 here would make the
+		// app drop a valid session.
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "session_unavailable", "Server sedang sibuk. Coba lagi sebentar lagi.")
+		return true
+	}
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "login_required", "Masuk untuk membaca berita ini.")
 		return true

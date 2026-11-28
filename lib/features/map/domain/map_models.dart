@@ -113,10 +113,7 @@ class MapSpot {
       prefecture: '${json['prefecture'] ?? ''}',
       lat: (json['lat'] as num?)?.toDouble() ?? 0,
       lng: (json['lng'] as num?)?.toDouble() ?? 0,
-      name: {
-        'id': '${names['id'] ?? ''}',
-        'en': '${names['en'] ?? ''}',
-      },
+      name: {'id': '${names['id'] ?? ''}', 'en': '${names['en'] ?? ''}'},
       nameJa: '${json['nameJa'] ?? ''}',
       reading: '${json['reading'] ?? ''}',
       summary: {
@@ -314,10 +311,7 @@ class JapanGeometry {
   Offset toCanvas(String prefecture, double lat, double lng, Size size) {
     final p = _project(prefecture, lng, lat);
     final scale = size.width / _bounds.width;
-    return Offset(
-      (p.dx - _bounds.left) * scale,
-      (p.dy - _bounds.top) * scale,
-    );
+    return Offset((p.dx - _bounds.left) * scale, (p.dy - _bounds.top) * scale);
   }
 
   /// Frame drawn around the inset, in canvas coordinates.
