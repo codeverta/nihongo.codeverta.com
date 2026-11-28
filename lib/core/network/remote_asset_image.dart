@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nihongo_master/core/network/dio_client.dart';
@@ -47,36 +49,46 @@ class RemoteAssetImage extends ConsumerWidget {
         );
     if (imageUrl.isEmpty) return placeholder();
     if (persistOffline) {
-      final saved = ref.watch(learningAssetProvider(imageUrl));
-      return saved.when(
-        data: (bytes) {
-          if (bytes == null) {
-            if (fallbackUrl != imageUrl && fallbackUrl.isNotEmpty) {
-              final fallback = ref
-                  .watch(learningAssetProvider(fallbackUrl))
-                  .valueOrNull;
-              if (fallback != null) {
-                return Image.memory(
-                  fallback,
-                  fit: fit,
-                  alignment: alignment,
-                  excludeFromSemantics: true,
+      Widget memory(Uint8List bytes) => Image.memory(
+        bytes,
+        fit: fit,
+        alignment: alignment,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+        errorBuilder: (_, __, ___) => placeholder(),
+      );
+      final hasFallback = fallbackUrl.isNotEmpty && fallbackUrl != imageUrl;
+      // Items scrolling back into view paint the remembered bytes on their
+      // first frame instead of flashing the loading placeholder.
+      final remembered =
+          LearningAssetMemory.read(imageUrl) ??
+          (hasFallback ? LearningAssetMemory.read(fallbackUrl) : null);
+      if (remembered != null) return memory(remembered);
+      // When the primary (CDN) URL already failed this session, do not wait
+      // for it to fail again before trying the API-origin copy.
+      final primaryUrl = hasFallback && LearningAssetMemory.hasFailed(imageUrl)
+          ? fallbackUrl
+          : imageUrl;
+      final loading = loadingBuilder?.call(context) ?? placeholder();
+      return ref
+          .watch(learningAssetProvider(primaryUrl))
+          .when(
+            data: (bytes) {
+              if (bytes != null) return memory(bytes);
+              if (primaryUrl == imageUrl && hasFallback) {
+                final fallback = ref.watch(learningAssetProvider(fallbackUrl));
+                return fallback.when(
+                  data: (bytes) =>
+                      bytes == null ? placeholder() : memory(bytes),
+                  error: (_, __) => placeholder(),
+                  loading: () => loading,
                 );
               }
-            }
-            return placeholder();
-          }
-          return Image.memory(
-            bytes,
-            fit: fit,
-            alignment: alignment,
-            excludeFromSemantics: true,
-            errorBuilder: (_, __, ___) => placeholder(),
+              return placeholder();
+            },
+            error: (_, __) => placeholder(),
+            loading: () => loading,
           );
-        },
-        error: (_, __) => placeholder(),
-        loading: () => loadingBuilder?.call(context) ?? placeholder(),
-      );
     }
     return Image.network(
       imageUrl,
