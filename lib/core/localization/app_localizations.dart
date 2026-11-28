@@ -685,6 +685,8 @@ extension LocalizedAppCopy on String {
 }
 
 const _englishCopy = <String, String>{
+  'Tautan tidak dapat dibuka. Coba lagi.':
+      'The link could not be opened. Please try again.',
   'Import deck': 'Import deck',
   'Export deck': 'Export deck',
   'Personal': 'Personal',

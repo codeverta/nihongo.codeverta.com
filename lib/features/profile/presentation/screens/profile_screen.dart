@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:nihongo_master/core/app_review/rate_app_link.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
+import 'package:nihongo_master/core/widgets/built_by_credit.dart';
 import 'package:nihongo_master/core/widgets/legal_links.dart';
 import 'package:nihongo_master/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:nihongo_master/features/home/presentation/controllers/home_controller.dart';
@@ -54,6 +55,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const LegalLinks(),
               const AttributionsLink(),
               const RateAppLink(),
+              const BuiltByCredit(),
             ],
           ),
         ),
@@ -164,6 +166,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 const LegalLinks(),
                 const AttributionsLink(),
                 const RateAppLink(),
+                const BuiltByCredit(),
               ],
             ),
           ),
