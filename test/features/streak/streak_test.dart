@@ -252,6 +252,29 @@ void main() {
     expect(find.text('Pulihkan streak 6 hari'), findsOneWidget);
   });
 
+  testWidgets('the ended dialog shows the week with the lost days marked', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StreakEndedDialog(summary: StreakSummary.fromJson(_json())),
+        ),
+      ),
+    );
+    expect(find.text('Streak harianmu telah berakhir'), findsOneWidget);
+    expect(find.byKey(const Key('streak-ended-calendar')), findsOneWidget);
+    // Five shown days keep their dot; the two missed ones are crossed out.
+    expect(find.byType(StreakDayDot), findsNWidgets(5));
+    expect(find.text('26'), findsOneWidget);
+    expect(
+      find.text(
+        'Kamu melewatkan 2 hari. Pulihkan supaya streak-mu kembali jadi 6 hari.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('one ad per missed day, with progress', (tester) async {
     final unlocks = await _pump(
       tester,

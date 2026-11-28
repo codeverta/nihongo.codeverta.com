@@ -1634,7 +1634,10 @@ const _englishCopy = <String, String>{
   'Pulihkan streak {n} hari': 'Restore your {n}-day streak',
   'Pulihkan': 'Restore',
   'Nanti': 'Later',
-  'Streak-mu putus': 'Your streak broke',
+  'Streak harianmu telah berakhir': 'Your daily streak has ended',
+  'Tampilkan banner': 'Show banners',
+  'Sembunyikan banner': 'Hide banners',
+  'Opsi banner': 'Banner options',
   'Pulihkan sekarang dan streak-mu kembali jadi {n} hari.':
       'Restore it now and your streak goes back to {n} days.',
   'Kamu melewatkan {n} hari. Pulihkan supaya streak-mu kembali jadi {streak} hari.':

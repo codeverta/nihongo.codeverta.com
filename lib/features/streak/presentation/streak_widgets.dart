@@ -227,26 +227,7 @@ class _StreakRestorePromptState extends ConsumerState<StreakRestorePrompt> {
       if (!mounted) return;
       final restore = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          icon: const Text('🔥', style: TextStyle(fontSize: 36)),
-          title: Text('Streak-mu putus'.localized(context)),
-          content: Text(
-            'Pulihkan sekarang dan streak-mu kembali jadi {n} hari.'
-                .localized(context)
-                .replaceAll('{n}', '${offer.streakIfRestored}'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text('Nanti'.localized(context)),
-            ),
-            FilledButton(
-              key: const Key('streak-prompt-restore'),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text('Pulihkan'.localized(context)),
-            ),
-          ],
-        ),
+        builder: (context) => StreakEndedDialog(summary: summary),
       );
       if ((restore ?? false) && mounted) {
         await showStreakRestoreSheet(context, summary);
@@ -271,4 +252,173 @@ class _StreakRestorePromptState extends ConsumerState<StreakRestorePrompt> {
 
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+/// "Your daily streak has ended": a grey flame, the last seven days with the
+/// missed ones marked, and the restore offer. Pops true to restore.
+class StreakEndedDialog extends StatelessWidget {
+  const StreakEndedDialog({required this.summary, super.key});
+
+  final StreakSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final offer = summary.restore;
+    final missed = offer?.missedDays.toSet() ?? const <String>{};
+    final week = summary.lastDays(7);
+    return Dialog(
+      key: const Key('streak-ended-dialog'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 28, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    Icons.local_fire_department_rounded,
+                    size: 72,
+                    color: scheme.outlineVariant,
+                  ),
+                  Positioned(
+                    right: -2,
+                    bottom: 4,
+                    child: CircleAvatar(
+                      radius: 13,
+                      backgroundColor: scheme.error,
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: scheme.onError,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Streak harianmu telah berakhir'.localized(context),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 18),
+            if (week.isNotEmpty)
+              Container(
+                key: const Key('streak-ended-calendar'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final day in week)
+                      _EndedDay(
+                        day: day,
+                        letter: streakWeekdayLetter(context, day.date),
+                        lost: missed.contains(day.date),
+                        today: day.date == summary.today,
+                      ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 14),
+            if (offer != null)
+              Text(
+                'Kamu melewatkan {n} hari. Pulihkan supaya streak-mu kembali jadi {streak} hari.'
+                    .localized(context)
+                    .replaceAll('{n}', '${offer.missedDays.length}')
+                    .replaceAll('{streak}', '${offer.streakIfRestored}'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              key: const Key('streak-prompt-restore'),
+              onPressed: () => Navigator.of(context).pop(true),
+              icon: const Icon(Icons.shield_rounded, size: 18),
+              label: Text('Pulihkan'.localized(context)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text('Nanti'.localized(context)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EndedDay extends StatelessWidget {
+  const _EndedDay({
+    required this.day,
+    required this.letter,
+    required this.lost,
+    required this.today,
+  });
+
+  final StreakDay day;
+  final String letter;
+
+  /// A missed day that broke the streak (and can still be restored).
+  final bool lost;
+  final bool today;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final date = DateTime.tryParse(day.date);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          letter,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+            fontWeight: today ? FontWeight.w900 : null,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (lost)
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: scheme.errorContainer,
+              border: Border.all(color: scheme.error, width: 1.5),
+            ),
+            child: Icon(Icons.close_rounded, size: 16, color: scheme.error),
+          )
+        else
+          StreakDayDot(status: day.status, size: 30),
+        const SizedBox(height: 4),
+        Text(
+          date == null ? '' : '${date.day}',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: lost ? scheme.error : scheme.onSurfaceVariant,
+            fontWeight: lost || today ? FontWeight.w800 : null,
+          ),
+        ),
+      ],
+    );
+  }
 }
