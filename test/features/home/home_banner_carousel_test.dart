@@ -8,6 +8,7 @@ import 'package:nihongo_master/features/home/domain/home_dashboard.dart';
 import 'package:nihongo_master/features/home/presentation/controllers/home_controller.dart';
 import 'package:nihongo_master/features/home/presentation/screens/dashboard_screen.dart';
 import 'package:nihongo_master/features/home/presentation/widgets/home_banner_carousel.dart';
+import 'package:nihongo_master/features/home/presentation/widgets/home_banner_visibility.dart';
 import 'package:nihongo_master/features/news/data/news_repository.dart';
 import 'package:nihongo_master/shared/presentation/widgets/auth_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -281,5 +282,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(learnOpened, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('the banner menu hides the carousel and it can come back', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Center(
+                child: SizedBox(
+                  width: 320,
+                  child: HideableHomeBanners(
+                    child: HomeBannerCarousel(banners: banners, onOpen: (_) {}),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('home-banners-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home-banners-hide')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home-banner-carousel')), findsNothing);
+    expect(preferences.getBool(homeBannersHiddenKey), isTrue);
+    await tester.tap(find.byKey(const Key('home-banners-show')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home-banner-carousel')), findsOneWidget);
+    expect(preferences.getBool(homeBannersHiddenKey), isFalse);
   });
 }

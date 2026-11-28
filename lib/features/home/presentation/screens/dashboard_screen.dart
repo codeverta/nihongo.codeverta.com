@@ -6,11 +6,13 @@ import 'package:go_router/go_router.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
 import 'package:nihongo_master/core/offline/network_status.dart';
 import 'package:nihongo_master/core/theme/app_theme.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/sensei_daily_card.dart';
 import 'package:nihongo_master/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:nihongo_master/features/home/domain/home_banner_content.dart';
 import 'package:nihongo_master/features/home/domain/home_dashboard.dart';
 import 'package:nihongo_master/features/home/presentation/controllers/home_controller.dart';
 import 'package:nihongo_master/features/home/presentation/widgets/home_banner_carousel.dart';
+import 'package:nihongo_master/features/home/presentation/widgets/home_banner_visibility.dart';
 import 'package:nihongo_master/features/home/presentation/widgets/home_notification_card.dart';
 import 'package:nihongo_master/features/home/presentation/widgets/home_quick_menu.dart';
 import 'package:nihongo_master/features/home/presentation/widgets/home_skeleton.dart';
@@ -176,26 +178,30 @@ class _DashboardContent extends StatelessWidget {
                 const SizedBox(height: 16),
                 StaggeredEntrance(
                   index: 1,
-                  child: HomeBannerCarousel(
-                    key: ValueKey(banners.map((banner) => banner.id).join(':')),
-                    banners: banners,
-                    active: active,
-                    onOpen: (banner) {
-                      switch (banner.action) {
-                        case 'premium':
-                          context.push('/premium');
-                        case 'learn':
-                          openLearn();
-                        case 'anki':
-                          context.push('/anki');
-                        case 'manga':
-                          context.push('/manga');
-                        case 'ssw':
-                          context.push('/ssw');
-                        case 'jobs':
-                          context.push('/jobs');
-                      }
-                    },
+                  child: HideableHomeBanners(
+                    child: HomeBannerCarousel(
+                      key: ValueKey(
+                        banners.map((banner) => banner.id).join(':'),
+                      ),
+                      banners: banners,
+                      active: active,
+                      onOpen: (banner) {
+                        switch (banner.action) {
+                          case 'premium':
+                            context.push('/premium');
+                          case 'learn':
+                            openLearn();
+                          case 'anki':
+                            context.push('/anki');
+                          case 'manga':
+                            context.push('/manga');
+                          case 'ssw':
+                            context.push('/ssw');
+                          case 'jobs':
+                            context.push('/jobs');
+                        }
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -210,6 +216,7 @@ class _DashboardContent extends StatelessWidget {
                 ),
                 const HomeLastWeekCard(),
                 const StreakRestorePrompt(),
+                if (!offline) const SenseiDailyCard(),
               ] else if (!data.isAuthenticated) ...[
                 SizedBox(height: banners.isNotEmpty ? 8 : 16),
                 const StaggeredEntrance(index: 2, child: HomeStreakGuestCard()),
