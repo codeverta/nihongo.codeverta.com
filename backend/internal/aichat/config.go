@@ -53,7 +53,7 @@ type Config struct {
 }
 
 func DefaultConfig() Config {
-	return Config{Enabled: true, FreePerDay: 3, AdPerDay: 20, PremiumPerDay: 15, LifetimeAdBonus: 5, LifetimeAdPerDay: 4, PerMinute: 6, AlertPerDay: 80,
+	return Config{Enabled: true, FreePerDay: 5, AdPerDay: 20, PremiumPerDay: 15, LifetimeAdBonus: 5, LifetimeAdPerDay: 4, PerMinute: 6, AlertPerDay: 80,
 		ExamExplainFree: 4, ExamExplainPerAd: 5,
 		PriceInputMissPerM: 0.28, PriceInputHitPerM: 0.028, PriceOutputPerM: 0.42, RewardedECPM: 2,
 		RoleplayFreePerDay: 1, RoleplayPremiumPerDay: 5}

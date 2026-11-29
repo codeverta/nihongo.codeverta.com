@@ -235,12 +235,14 @@ func errorCode(t *testing.T, response *httptest.ResponseRecorder) string {
 
 func TestAIChatFreeQuotaThenRewardedAdUnlocksOneMessage(t *testing.T) {
 	env := newAITestEnv(t, true)
-	for i := 0; i < 3; i++ {
+	// The burst limit is not what this test is about.
+	env.setConfig(t, func(c *aichat.Config) { c.PerMinute = 60 })
+	for i := 0; i < aichat.DefaultConfig().FreePerDay; i++ {
 		answerOf(t, env.chat("", "Apa bedanya は dan が?"))
 	}
 	response := env.chat("", "Satu lagi?")
 	if response.Code != http.StatusTooManyRequests || errorCode(t, response) != "ai_ad_required" {
-		t.Fatalf("4th message: %d %s", response.Code, response.Body.String())
+		t.Fatalf("message after the free quota: %d %s", response.Code, response.Body.String())
 	}
 	if got := env.do(http.MethodPost, "/v1/ai/ad-credits", `{"status":"watched"}`); got.Code != http.StatusNoContent {
 		t.Fatalf("ad credit: %d %s", got.Code, got.Body.String())
@@ -253,7 +255,7 @@ func TestAIChatFreeQuotaThenRewardedAdUnlocksOneMessage(t *testing.T) {
 
 func TestAIChatWithoutRewardedPlacementEndsTheDayAfterFreeQuota(t *testing.T) {
 	env := newAITestEnv(t, false) // ads master switch off (also the iOS path)
-	for i := 0; i < 3; i++ {
+	for i := 0; i < aichat.DefaultConfig().FreePerDay; i++ {
 		answerOf(t, env.chat("", "Pertanyaan"))
 	}
 	if response := env.chat("", "Pertanyaan"); errorCode(t, response) != "ai_daily_limit" {

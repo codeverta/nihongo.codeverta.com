@@ -27,7 +27,7 @@ All model calls go through the Go backend, which owns the API key, the system pr
 11. As a learner, I want my conversation for a lesson to still be there when I reopen the lesson, on any of my devices.
 12. As a learner, I want to delete the conversation for a lesson.
 13. As a learner, I want reopening a summary I already received to be free.
-14. As a free user, I want 3 free AI messages per day across the whole app.
+14. As a free user, I want 5 free AI messages per day across the whole app.
 15. As a free Android user who has used the free messages, I want the option to watch a short ad to send another message, so that I can keep studying without paying.
 16. As a free user, I want to be asked before an ad plays and to be able to cancel, so that ads never surprise me.
 17. As a free user who watched an ad but whose answer failed, I do not want to watch another ad to retry.
@@ -58,7 +58,7 @@ All model calls go through the Go backend, which owns the API key, the system pr
 
 ### Quota and ads
 - Quota is counted server-side per account ID per day and resets at 00:00 Asia/Jakarta (WIB). It is global across all lessons.
-- Free users: 3 messages/day. Every chip and free-text message counts as one message, including "Ringkas". Reopening an earlier answer from history does not count.
+- Free users: 5 messages/day. Every chip and free-text message counts as one message, including "Ringkas". Reopening an earlier answer from history does not count.
 - Free Android users beyond the free quota: before sending, show an opt-in bottom sheet ("Tonton iklan singkat untuk mengirim pertanyaan ini" with [Tonton] / [Batal]). One completed rewarded ad grants one message credit. At most 20 ad-granted messages per day.
 - If the rewarded ad fails to load, the message is still sent (fail-open), but it counts toward the 20/day ad cap.
 - Free users on iOS, or when the `aiChatRewarded` placement is disabled: once the free quota is used, chat is locked until the next reset and a Lifetime upsell is shown.
@@ -74,7 +74,7 @@ All model calls go through the Go backend, which owns the API key, the system pr
 - New MariaDB tables for: conversations and messages (90-day retention, auto-deleted), daily usage and ad credits per account, the chip answer cache, and compact lesson context.
 - Admin:
   - A new `aiChatRewarded` placement in `ads.json` and `/admin/ads`, following the banner/native pattern (enable flag and unit ID served by `/v1/ads-config`).
-  - A new `/admin/ai` page holding: free quota (3), ad cap (20), Lifetime limit (100), rate limit (6/min), a kill switch, and clearing the chip cache.
+  - A new `/admin/ai` page holding: free quota (5), ad cap (20), Lifetime limit (100), rate limit (6/min), a kill switch, and clearing the chip cache.
 - Android: integrate the rewarded ad format in the existing ads controller. Debug builds use Google's test rewarded unit.
 
 ### Prompt injection defense
@@ -100,7 +100,7 @@ All model calls go through the Go backend, which owns the API key, the system pr
 
 - Good tests assert observable behavior at the HTTP and UI boundaries: which requests are allowed, what is streamed, what quota state results. They do not assert internal struct names or prompt wording.
 - Go API handler tests, using HTTP test requests with a fake DeepSeek client, cover:
-  - free quota of 3, then a required ad credit
+  - free quota of 5, then a required ad credit
   - the ad cap of 20
   - the Lifetime limit of 100
   - the per-minute rate limit

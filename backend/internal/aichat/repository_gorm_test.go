@@ -50,8 +50,8 @@ func TestGormQuotaIsAtomicAcrossConcurrentRequests(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if granted != 3 {
-		t.Fatalf("granted %d, want 3", granted)
+	if want := aichat.DefaultConfig().FreePerDay; granted != want {
+		t.Fatalf("granted %d, want %d", granted, want)
 	}
 }
 

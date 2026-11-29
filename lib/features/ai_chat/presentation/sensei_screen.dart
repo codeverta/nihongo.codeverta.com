@@ -4,6 +4,7 @@ import 'package:nihongo_master/core/localization/app_localizations.dart';
 import 'package:nihongo_master/features/ai_chat/data/ai_chat_repository.dart';
 import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_controller.dart';
 import 'package:nihongo_master/features/ai_chat/presentation/ai_chat_sheet.dart';
+import 'package:nihongo_master/features/ai_chat/presentation/ai_markdown.dart';
 import 'package:nihongo_master/features/ai_chat/presentation/ai_style_picker.dart';
 import 'package:nihongo_master/features/ai_chat/presentation/roleplay_screens.dart';
 
@@ -307,12 +308,13 @@ class _HistoryTile extends StatelessWidget {
       AiLessonType.roleplay => '',
       _ => ' · ${item.lessonId}',
     };
+    final preview = cleanAiPreview(item.preview);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(child: Icon(icon, size: 20)),
       title: Text('${label.localized(context)}$detail'),
       subtitle: Text(
-        item.preview,
+        preview.isEmpty ? 'Kuis latihan'.localized(context) : preview,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),

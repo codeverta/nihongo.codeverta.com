@@ -117,7 +117,7 @@ Batasan yang tidak berubah:
 - Endpoint: `POST /v1/ai/chat` (SSE), `POST /v1/ai/ad-credits`, `GET`/`DELETE /v1/ai/conversations/{lessonType}/{lessonID}`, admin `GET`/`PUT /v1/admin/ai-config`, `POST /v1/admin/ai-cache/clear`.
 - Konteks AI hanya **satu pelajaran** (`Lesson{Key, Type, Title, Content}`), riwayat 6 pesan, jawaban lama dipangkas 500 rune.
 - Chip: `summary`, `explain`, `examples`, `quiz`, `correct`, dan pertanyaan bebas. `summary`, `explain`, `examples` di-cache per pelajaran × locale × hash isi × `promptVersion`.
-- Kuota default: free 3/hari + maks 20 kredit iklan; Lifetime 15/hari + 5 per iklan (maks 4 iklan); burst 6/menit.
+- Kuota default: free 5/hari + maks 20 kredit iklan; Lifetime 15/hari + 5 per iklan (maks 4 iklan); burst 6/menit.
 - Quiz sekarang berupa teks Markdown dengan kunci jawaban di bawah, belum interaktif.
 - Paket `backend/internal/unlock` sudah menangani rewarded terverifikasi SSV dengan berbagai `Kind`. Dipakai ulang untuk gaya terkunci dan pembahasan ujian.
 - Ujian: simulasi, diagnostik, JFT. Halaman hasil (`simulation_result_view.dart`) **sudah menampilkan pembahasan statis** dari bank soal. Tidak ada mode latihan per soal.

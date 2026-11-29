@@ -1,4 +1,75 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+
+final _jsonText = RegExp(
+  r'"(?:question|text|message|content|reply|answer|explanation)"\s*:\s*"((?:[^"\\]|\\.)*)',
+);
+final _fence = RegExp(r'```[a-zA-Z]*');
+final _inlineMarks = RegExp(r'\*\*|__|`|(?<=\s)\*(?=\s)');
+
+/// Turns the stored last message of a conversation into one plain line for
+/// the history list. The server cuts it at 140 characters, so a quiz stored
+/// as JSON arrives truncated and cannot be parsed whole; its first question
+/// is pulled out instead. Returns an empty string when only structure is left.
+String cleanAiPreview(String raw) {
+  var text = raw.replaceAll(_fence, '').trim();
+  if (text.startsWith('{') || text.startsWith('[')) {
+    text = _jsonPreview(text);
+  }
+  final lines = <String>[
+    for (final block in parseAiMarkdown(text))
+      if (block.kind != AiBlockKind.rule && block.kind != AiBlockKind.spacer)
+        block.text,
+  ];
+  return lines
+      .join(' ')
+      .replaceAll(_inlineMarks, '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+}
+
+String _jsonPreview(String text) {
+  try {
+    final found = _firstJsonString(jsonDecode(text));
+    if (found != null) return found;
+  } on FormatException {
+    // Truncated JSON: fall through to the lenient scan below.
+  }
+  final match = _jsonText.firstMatch(text);
+  if (match == null) return '';
+  final captured = match.group(1) ?? '';
+  try {
+    return jsonDecode('"$captured"') as String;
+  } on FormatException {
+    // A cut escape sequence at the very end.
+    return captured.replaceAll(RegExp(r'\\u?[0-9a-fA-F]{0,3}$|\\$'), '');
+  }
+}
+
+String? _firstJsonString(Object? node) {
+  if (node is String) return node.trim().isEmpty ? null : node;
+  if (node is List) {
+    for (final item in node) {
+      final found = _firstJsonString(item);
+      if (found != null) return found;
+    }
+  }
+  if (node is Map) {
+    for (final key in const [
+      'question',
+      'text',
+      'message',
+      'content',
+      'reply',
+      'questions',
+    ]) {
+      final found = _firstJsonString(node[key]);
+      if (found != null) return found;
+    }
+  }
+  return null;
+}
 
 /// Renders the small Markdown subset the tutor is asked to use: headings,
 /// bullet and numbered lists, bold, inline code and rules.
