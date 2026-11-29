@@ -5,6 +5,7 @@ import 'package:nihongo_master/core/localization/app_language.dart';
 import 'package:nihongo_master/core/localization/app_localizations.dart';
 import 'package:nihongo_master/core/settings/display_preferences.dart';
 import 'package:nihongo_master/core/settings/theme_mode_preference.dart';
+import 'package:nihongo_master/features/home/presentation/widgets/home_banner_visibility.dart';
 
 class DisplaySettingsScreen extends ConsumerWidget {
   const DisplaySettingsScreen({super.key});
@@ -160,6 +161,19 @@ class DisplaySettingsScreen extends ConsumerWidget {
                   value: preferences.translation,
                   onChanged: (enabled) =>
                       controller.setTranslation(enabled: enabled),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                SwitchListTile.adaptive(
+                  key: const Key('display-home-banners-setting'),
+                  title: Text('Banner beranda'.localized(context)),
+                  subtitle: Text(
+                    'Tampilkan promo dan info terbaru di atas Beranda.'
+                        .localized(context),
+                  ),
+                  value: !ref.watch(homeBannersHiddenProvider),
+                  onChanged: (enabled) => ref
+                      .read(homeBannersHiddenProvider.notifier)
+                      .set(hidden: !enabled),
                 ),
               ],
             ),

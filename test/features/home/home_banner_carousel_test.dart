@@ -314,7 +314,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('home-banner-carousel')), findsNothing);
     expect(preferences.getBool(homeBannersHiddenKey), isTrue);
-    await tester.tap(find.byKey(const Key('home-banners-show')));
+    // Hidden banners leave no row behind; the snackbar offers undo.
+    expect(find.byKey(const Key('home-banners-show')), findsNothing);
+    expect(
+      find.byKey(const Key('home-banners-hidden-snackbar')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('home-banners-undo')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('home-banner-carousel')), findsOneWidget);
     expect(preferences.getBool(homeBannersHiddenKey), isFalse);

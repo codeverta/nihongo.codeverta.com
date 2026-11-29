@@ -54,6 +54,7 @@ class DashboardScreen extends ConsumerWidget {
             (state.user?.isPremium ?? false),
       ),
     );
+    final bannersHidden = ref.watch(homeBannersHiddenProvider);
     return dashboard.when(
       loading: () => const HomeDashboardSkeleton(),
       error: (error, stackTrace) => ListView(
@@ -83,6 +84,7 @@ class DashboardScreen extends ConsumerWidget {
           offline: offline || data.offline,
           active: active,
           accountHasLifetimeAccess: accountHasLifetimeAccess,
+          bannersHidden: bannersHidden,
           openLearn: () => _authorize(context, openLearn),
           openExamCategory: (category) => _authorize(context, () {
             if (openExamCategory != null) {
@@ -141,6 +143,7 @@ class _DashboardContent extends StatelessWidget {
     required this.offline,
     required this.active,
     required this.accountHasLifetimeAccess,
+    required this.bannersHidden,
     required this.openExamCategory,
     required this.openLearn,
     required this.openProfile,
@@ -151,6 +154,7 @@ class _DashboardContent extends StatelessWidget {
   final bool active;
   final ValueChanged<String> openExamCategory;
   final bool accountHasLifetimeAccess;
+  final bool bannersHidden;
   final VoidCallback openLearn;
   final VoidCallback openProfile;
 
@@ -163,6 +167,7 @@ class _DashboardContent extends StatelessWidget {
       lifetime: hasLifetimeAccess,
       english: AppLocalizations.of(context).locale.languageCode == 'en',
     );
+    final showBanners = banners.isNotEmpty && !bannersHidden;
     return CustomScrollView(
       key: const PageStorageKey('dashboard-scroll'),
       physics: const AlwaysScrollableScrollPhysics(),
@@ -172,9 +177,13 @@ class _DashboardContent extends StatelessWidget {
           sliver: SliverList.list(
             children: [
               StaggeredEntrance(
-                child: _DashboardHeader(data: data, openProfile: openProfile),
+                child: _DashboardHeader(
+                  data: data,
+                  openProfile: openProfile,
+                  showUpgrade: !hasLifetimeAccess,
+                ),
               ),
-              if (banners.isNotEmpty) ...[
+              if (showBanners) ...[
                 const SizedBox(height: 16),
                 StaggeredEntrance(
                   index: 1,
@@ -206,7 +215,7 @@ class _DashboardContent extends StatelessWidget {
                 ),
               ],
               if (data.isAuthenticated && data.profile != null) ...[
-                SizedBox(height: banners.isNotEmpty ? 8 : 16),
+                SizedBox(height: showBanners ? 8 : 16),
                 StaggeredEntrance(
                   index: 2,
                   child: _ProgressSummary(
@@ -218,7 +227,7 @@ class _DashboardContent extends StatelessWidget {
                 const StreakRestorePrompt(),
                 if (!offline) const SenseiDailyCard(),
               ] else if (!data.isAuthenticated) ...[
-                SizedBox(height: banners.isNotEmpty ? 8 : 16),
+                SizedBox(height: showBanners ? 8 : 16),
                 const StaggeredEntrance(index: 2, child: HomeStreakGuestCard()),
                 const SizedBox(height: 8),
                 const StaggeredEntrance(
@@ -250,10 +259,17 @@ class _DashboardContent extends StatelessWidget {
 }
 
 class _DashboardHeader extends StatelessWidget {
-  const _DashboardHeader({required this.data, required this.openProfile});
+  const _DashboardHeader({
+    required this.data,
+    required this.openProfile,
+    required this.showUpgrade,
+  });
 
   final HomeDashboard data;
   final VoidCallback openProfile;
+
+  /// Shows the Upgrade pill while the account has no Lifetime access.
+  final bool showUpgrade;
 
   @override
   Widget build(BuildContext context) {
@@ -301,6 +317,10 @@ class _DashboardHeader extends StatelessWidget {
             ],
           ),
         ),
+        if (showUpgrade) ...[
+          const _UpgradePill(),
+          const SizedBox(width: 8),
+        ],
         _HeaderIconButton(
           onPressed: () => context.push('/notifications'),
           tooltip: 'Pengaturan notifikasi'.localized(context),
@@ -319,6 +339,52 @@ class _DashboardHeader extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Compact gold pill in the Beranda header that opens the Lifetime offer.
+class _UpgradePill extends StatelessWidget {
+  const _UpgradePill();
+
+  @override
+  Widget build(BuildContext context) {
+    final sakura = SakuraColors.of(context);
+    final label = 'Upgrade'.localized(context);
+    return Tooltip(
+      message: 'Upgrade ke Lifetime'.localized(context),
+      child: Pressable(
+        key: const Key('home-upgrade-pill'),
+        onTap: () => context.push('/premium'),
+        borderRadius: BorderRadius.circular(40),
+        semanticsLabel: 'Upgrade ke Lifetime'.localized(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: sakura.goldSoft,
+            borderRadius: BorderRadius.circular(40),
+            border: Border.all(color: sakura.gold.withValues(alpha: .55)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.workspace_premium_rounded,
+                size: 18,
+                color: sakura.goldText,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: sakura.goldText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

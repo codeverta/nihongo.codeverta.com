@@ -25,6 +25,7 @@ void main() {
       'OK',
       'Premium',
       'Lesson',
+      'Upgrade',
     };
     final call = RegExp(r"((?:'(?:[^'\\\n]|\\.)*'\s*)+)\.localized\(");
     final piece = RegExp(r"'((?:[^'\\\n]|\\.)*)'");

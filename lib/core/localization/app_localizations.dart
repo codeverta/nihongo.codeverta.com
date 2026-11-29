@@ -1635,8 +1635,15 @@ const _englishCopy = <String, String>{
   'Pulihkan': 'Restore',
   'Nanti': 'Later',
   'Streak harianmu telah berakhir': 'Your daily streak has ended',
-  'Tampilkan banner': 'Show banners',
   'Sembunyikan banner': 'Hide banners',
+  'Banner disembunyikan. Tampilkan lagi di Pengaturan tampilan.':
+      'Banners hidden. Turn them back on in Display settings.',
+  'Urungkan': 'Undo',
+  'Kuis latihan': 'Practice quiz',
+  'Banner beranda': 'Home banners',
+  'Tampilkan promo dan info terbaru di atas Beranda.':
+      'Show promos and news at the top of Home.',
+  'Upgrade ke Lifetime': 'Upgrade to Lifetime',
   'Opsi banner': 'Banner options',
   'Pulihkan sekarang dan streak-mu kembali jadi {n} hari.':
       'Restore it now and your streak goes back to {n} days.',

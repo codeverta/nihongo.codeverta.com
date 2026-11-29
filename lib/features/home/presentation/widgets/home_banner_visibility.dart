@@ -32,8 +32,9 @@ class HomeBannersHiddenController extends StateNotifier<bool> {
   }
 }
 
-/// The Beranda carousel with a ⋮ menu to hide it. Once hidden, a slim row
-/// lets the student show it again.
+/// The Beranda carousel with a ⋮ menu to hide it. Once hidden it takes no
+/// space; a snackbar offers undo and the switch in Pengaturan tampilan
+/// brings it back.
 class HideableHomeBanners extends ConsumerWidget {
   const HideableHomeBanners({required this.child, super.key});
 
@@ -44,22 +45,27 @@ class HideableHomeBanners extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hidden = ref.watch(homeBannersHiddenProvider);
     final controller = ref.read(homeBannersHiddenProvider.notifier);
-    final scheme = Theme.of(context).colorScheme;
-    if (hidden) {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: TextButton.icon(
-          key: const Key('home-banners-show'),
-          onPressed: () => controller.set(hidden: false),
-          icon: const Icon(Icons.visibility_outlined, size: 18),
-          label: Text('Tampilkan banner'.localized(context)),
-          style: TextButton.styleFrom(
-            foregroundColor: scheme.onSurfaceVariant,
-            visualDensity: VisualDensity.compact,
+    if (hidden) return const SizedBox.shrink();
+    void hide() {
+      controller.set(hidden: true);
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            key: const Key('home-banners-hidden-snackbar'),
+            content: Text(
+              'Banner disembunyikan. Tampilkan lagi di Pengaturan tampilan.'
+                  .localized(context),
+            ),
+            action: SnackBarAction(
+              key: const Key('home-banners-undo'),
+              label: 'Urungkan'.localized(context),
+              onPressed: () => controller.set(hidden: false),
+            ),
           ),
-        ),
-      );
+        );
     }
+
     return Stack(
       children: [
         child,
@@ -76,7 +82,7 @@ class HideableHomeBanners extends ConsumerWidget {
               padding: EdgeInsets.zero,
               iconSize: 20,
               icon: const Icon(Icons.more_vert, color: Colors.white),
-              onSelected: (_) => controller.set(hidden: true),
+              onSelected: (_) => hide(),
               itemBuilder: (context) => [
                 PopupMenuItem(
                   key: const Key('home-banners-hide'),
