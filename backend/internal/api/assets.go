@@ -90,8 +90,6 @@ func (s *Server) registerAssets(mux *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Cache-Control", "public, max-age=86400")
-		w.Header().Del("Content-Type")
 		webpKey := key
 		if strings.HasSuffix(key, ".png") {
 			webpKey = strings.TrimSuffix(key, ".png") + ".webp"
@@ -102,12 +100,18 @@ func (s *Server) registerAssets(mux *http.ServeMux) {
 			remote := s.store.AssetURL("assets/" + webpKey)
 			parsed, err := url.Parse(remote)
 			if err == nil && parsed.Host != "" && (parsed.Scheme == "https" || parsed.Scheme == "http") {
+				w.Header().Set("Cache-Control", "public, max-age=86400")
 				http.Redirect(w, r, remote, http.StatusFound)
 				return
 			}
+			// Never let a CDN keep a miss: the image may ship with the next deploy.
+			w.Header().Set("Cache-Control", "no-store")
 			http.NotFound(w, r)
 			return
 		}
+		// Only a response that carries the image may be cached.
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Del("Content-Type")
 		// An old app asking for a PNG gets the WebP when one exists, unless
 		// only the PNG is on the server directory and the WebP is not.
 		if webpKey != key && hasWebP && (!hasKey || diskHas(s.assetDirectory, webpKey)) {

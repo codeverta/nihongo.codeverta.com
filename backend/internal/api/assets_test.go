@@ -82,6 +82,10 @@ func TestCDNAssetsWithoutLocalDirectory(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("missing local/CDN image status = %d", w.Code)
 	}
+	// A cached miss would hide the image after the deploy that adds it.
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("a missing image must not be cached, Cache-Control = %q", got)
+	}
 	memory.SetAssetBaseURL("https://cdn.example.com")
 	w = httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, request)
