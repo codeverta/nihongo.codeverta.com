@@ -75,7 +75,8 @@ func TestN5VocabularyArtworkIsServedByAssetRoute(t *testing.T) {
 func TestCDNAssetsWithoutLocalDirectory(t *testing.T) {
 	memory := store.NewMemoryStore()
 	s := NewServer(memory, nil)
-	request := httptest.NewRequest(http.MethodGet, "/assets/images/onboarding-japanese-journey.webp", nil)
+	// Not on disk and not bundled into the binary.
+	request := httptest.NewRequest(http.MethodGet, "/assets/images/reading/not-bundled.webp", nil)
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, request)
 	if w.Code != http.StatusNotFound {
@@ -84,7 +85,70 @@ func TestCDNAssetsWithoutLocalDirectory(t *testing.T) {
 	memory.SetAssetBaseURL("https://cdn.example.com")
 	w = httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, request)
-	if w.Code != http.StatusFound || w.Header().Get("Location") != "https://cdn.example.com/assets/images/onboarding-japanese-journey.webp?v=2" {
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "https://cdn.example.com/assets/images/reading/not-bundled.webp?v=2" {
 		t.Fatalf("CDN redirect = %d %v", w.Code, w.Header())
+	}
+}
+
+// Production deploys ship only the binary, so the server directory can still
+// hold old PNGs while the lessons name WebP files. Those must still load.
+func TestBundledImagesFillGapsInAStaleAssetDirectory(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "images", "reading")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	png := []byte("old-png-image")
+	if err := os.WriteFile(filepath.Join(dir, "story-01.png"), png, 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, withDirectory := range []bool{true, false} {
+		s := NewServer(store.NewMemoryStore(), nil)
+		if withDirectory {
+			if err := s.ConfigureAssets(root); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, path := range []string{
+			"/assets/images/reading/story-01.webp",
+			"/assets/images/reading/story-n3-01.webp",
+			"/assets/images/vocabulary/n5-theme-01.webp",
+			"/assets/images/onboarding-japanese-journey.webp",
+		} {
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/webp" || w.Body.Len() == 0 {
+				t.Fatalf("directory=%v %s: %d %q", withDirectory, path, w.Code, w.Header().Get("Content-Type"))
+			}
+		}
+	}
+}
+
+func TestEveryReadingImageIsBundled(t *testing.T) {
+	memory := store.NewMemoryStore()
+	handler := NewServer(memory, nil).Handler()
+	assets := map[string]bool{}
+	for _, level := range []string{"N5", "N4", "N3", "N2", "N1"} {
+		for _, summary := range memory.ReadingCourse("", level).Lessons {
+			assets[summary.ImageAsset] = true
+			lesson, err := memory.ReadingLesson("", summary.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, page := range lesson.Pages {
+				assets[page.ImageAsset] = true
+			}
+		}
+	}
+	delete(assets, "")
+	if len(assets) == 0 {
+		t.Fatal("no reading images found")
+	}
+	for asset := range assets {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/"+asset, nil))
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: %d", asset, w.Code)
+		}
 	}
 }

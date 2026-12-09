@@ -7,11 +7,14 @@ on:
       - 'backend/**/*.go'
       - 'backend/go.mod'
       - 'backend/go.sum'
+      # Images are bundled into the binary, so a new image needs a deploy.
+      - 'backend/assets/**'
   pull_request:
     paths:
       - 'backend/**/*.go'
       - 'backend/go.mod'
       - 'backend/go.sum'
+      - 'backend/assets/**'
       - '.github/workflows/deploy-api.yml'
   workflow_dispatch:
     inputs:
